@@ -50,3 +50,6 @@ export function dieSVG(v, { size = 44, fill = '#fff', pip = '#111', stroke = 'no
 export function status(text, cls = '') {
   return `<div class="status ${cls}">${cls === 'turn' ? '<span class="pulse"></span>' : ''}<span>${text}</span></div>`;
 }
+
+if (typeof document !== 'undefined') document.addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheet(); const fx = document.getElementById('fx'); if (fx) fx.innerHTML = ''; } });
+export const isDesk = () => window.matchMedia('(min-width: 900px)').matches;

@@ -1,11 +1,11 @@
 // TWIN CROWNS — original 2-player card-drafting civilization duel.
 // Take cards from a shared layout over 3 ages. Win by military, by science, or on points.
-import { esc, delegate, openSheet, closeSheet, status, flash } from '../ui.js?v=4';
+import { esc, delegate, openSheet, closeSheet, status, flash, isDesk } from '../ui.js?v=5';
 
 export const meta = {
   id: 'crowns', name: 'Twin Crowns', color: '#b07cff',
   blurb: 'Draft cards over 3 ages. Win by army, science or glory.',
-  art: `<svg viewBox="0 0 80 80"><rect width="80" height="80" fill="#2a1d3a"/>${[[22,14],[40,14],[58,14],[13,32],[31,32],[49,32],[67,32]].map(([x,y],i)=>`<rect x="${x-8}" y="${y}" width="16" height="22" rx="3" fill="${['#2f6fdb','#2e9e5b','#d0403a','#8b5a2b','#d39a12','#8a8a8a','#7d4cc2'][i]}" stroke="#0006"/>`).join('')}<path d="M24 66 l6 -10 6 6 4 -9 4 9 6 -6 6 10z" fill="#ffd166"/></svg>`,
+  art: `<svg viewBox="0 0 80 80" preserveAspectRatio="xMidYMid slice"><rect width="80" height="80" fill="#2a1d3a"/>${[[22,14],[40,14],[58,14],[13,32],[31,32],[49,32],[67,32]].map(([x,y],i)=>`<rect x="${x-8}" y="${y}" width="16" height="22" rx="3" fill="${['#2f6fdb','#2e9e5b','#d0403a','#8b5a2b','#d39a12','#8a8a8a','#7d4cc2'][i]}" stroke="#0006"/>`).join('')}<path d="M24 66 l6 -10 6 6 4 -9 4 9 6 -6 6 10z" fill="#ffd166"/></svg>`,
 };
 
 /* ---------------- Data (original cards) ---------------- */
@@ -447,17 +447,40 @@ const CSS = `
 .tc .sc td,.tc .sc th{padding:6px; border-bottom:1px solid #ffffff14; text-align:center} .tc .sc td:first-child{text-align:left}
 .tc .tr-row{display:flex; justify-content:center; gap:10px; font-size:12px; color:var(--mut); margin-top:6px; flex-wrap:wrap}
 `;
-function ensureStyle() { if (!document.getElementById('tc-css')) { const s = document.createElement('style'); s.id = 'tc-css'; s.textContent = CSS; document.head.appendChild(s); } }
+const DESK = `
+.tc .tc-grid{display:flex; flex-direction:column}
+.tc .tc-opp{order:0} .tc .tc-mid{order:1} .tc .tc-me{order:2}
+.tc .slot{cursor:default; transition:transform .15s} .tc .slot.fr{cursor:pointer} .tc .slot.fr:hover{transform:translateY(-6px); z-index:50 !important}
+.tc .slot.picked .cardf{outline:3px solid #ffd166; box-shadow:0 0 18px #ffd166}
+.tc .slot.picked{transform:translateY(-6px); z-index:50 !important}
+.tc .monf:hover{filter:brightness(1.15)} .tc .disc{cursor:pointer}
+.tc .efl{font-size:14px; padding-left:18px} .tc .efl li{margin:4px 0}
+.tc .insp-h{font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.08em; color:var(--mut); margin-bottom:12px; display:flex; justify-content:space-between; align-items:center}
+.tc .legendc{display:grid; grid-template-columns:1fr 1fr; gap:6px; font-size:13px; margin-top:12px}
+.tc .bigmon .monf{width:100%; padding:14px} .tc .bigmon .meff{font-size:26px} .tc .bigmon .nm{font-size:15px} .tc .bigmon .cc{width:22px; height:22px; font-size:13px}
+@media (min-width:900px){
+  .tc .tc-head{max-width:900px; margin:0 auto 14px}
+  .tc .tc-grid{display:grid; grid-template-columns:300px minmax(0,1fr) 320px; grid-template-areas:"opp mid insp" "me mid insp"; grid-template-rows:auto 1fr; gap:14px 20px; align-items:start}
+  .tc .tc-opp{grid-area:opp} .tc .tc-me{grid-area:me} .tc .tc-mid{grid-area:mid} .tc .tc-insp{grid-area:insp; position:sticky; top:84px; padding:16px; border-radius:18px; background:#ffffff08; border:1px solid #ffffff14; min-height:300px}
+  .tc .opp,.tc .mine{margin-top:0}
+  .tc .mons{flex-wrap:wrap; overflow:visible} .tc .mons>div{flex:1 1 120px} .tc .mons .monf{width:100%}
+  .tc .mil{margin-top:4px} .tc .track i{height:28px} .tc .pawn{font-size:28px; top:-6px}
+  .tc .disc{width:46px; height:46px; font-size:23px}
+  .tc .draft{grid-template-columns:1fr 1fr; gap:16px} .tc .draft .monf{padding:18px} .tc .draft .monf .meff{font-size:30px} .tc .draft .monf .nm{font-size:16px} .tc .draft .cc{width:22px; height:22px; font-size:13px}
+  .tc .tr-row{font-size:13px}
+  .tc .cardf.big{width:180px; height:252px}
+}`;
+function ensureStyle() { if (!document.getElementById('tc-css2')) { const s2 = document.createElement('style'); s2.id = 'tc-css2'; s2.textContent = DESK; document.head.appendChild(s2); } if (!document.getElementById('tc-css')) { const s = document.createElement('style'); s.id = 'tc-css'; s.textContent = CSS; document.head.appendChild(s); } }
 
 function board(v, s, name, me) {
   const P = v.pl[s], fx = fixedProd(P), ch = choices(P);
   const stacks = Object.keys(COL).map(k => { const n = cnt(P, k); return n ? `<span class="stk" style="background:${COL[k]}">${n}</span>` : ''; }).join('');
   const scis = Object.entries(P.sci).map(([k, n]) => `<span>${SI[k]}${n > 1 ? '<sup>2</sup>' : ''}</span>`).join('') + (P.disc.includes('charter') ? `<span>${SI.charter}</span>` : '');
   return `<div class="${me ? 'mine' : 'opp'}">
-    <div class="pb-h"><b class="seat${s}">${esc(name)}</b><span class="vpl">⭐ ${v.live[s].total}</span>${P.disc.map(d => `<button class="disc sm" data-a="dsc" data-d="${d}">${DI[d]}</button>`).join('')}<span class="coins">🪙 ${P.coins}</span></div>
+    <div class="pb-h"><b class="seat${s}">${esc(name)}</b><span class="vpl">⭐ ${v.live[s].total}</span>${P.disc.map(d => `<button class="disc sm" data-a="dsc" data-d="${d}" data-hov="d${d}">${DI[d]}</button>`).join('')}<span class="coins">🪙 ${P.coins}</span></div>
     <div class="res">${RES.map(r => `<span class="${fx[r] ? '' : 'z'}">${RI[r]}${fx[r]}</span>`).join('')}${ch.map(x => `<span>${[...x].map(r => RI[r]).join('/')}</span>`).join('')}</div>
     <div class="stacks">${stacks || '<span class="mut sm-t">no cards yet</span>'}<span class="scis">${scis}</span></div>
-    <div class="mons">${P.mons.map(m => `<div data-a="mon" data-m="${m.id}">${monFace(MON[m.id], { built: m.built })}</div>`).join('')}</div>
+    <div class="mons">${P.mons.map(m => `<div data-a="mon" data-m="${m.id}" data-hov="m${m.id}">${monFace(MON[m.id], { built: m.built })}</div>`).join('')}</div>
   </div>`;
 }
 
@@ -489,23 +512,22 @@ export function render(root, v, ctx) {
 
   let main = '';
   if (v.phase === 'draft') {
-    main = `<div class="draft">${v.draft.pool.map(id => `<button data-a="pick" data-m="${id}" ${myDraft ? '' : 'disabled'}>${monFace(MON[id])}</button>`).join('')}</div>
+    main = `<div class="draft">${v.draft.pool.map(id => `<button data-a="pick" data-m="${id}" data-hov="m${id}" ${myDraft ? '' : 'disabled'}>${monFace(MON[id])}</button>`).join('')}</div>
       <div class="mut sm-t" style="text-align:center; margin-top:8px">Each player drafts 4 monuments. Tap a monument in a city to see what it does.</div>`;
   } else {
     const W = 60, H = 84, GAP = 4, DY = 38;
     const rowsN = ROWS[v.age], maxN = Math.max(...rowsN);
     const PW = maxN * (W + GAP), PH = (rowsN.length - 1) * DY + H;
-    const avail = Math.min((root.clientWidth || 360), 540);
-    const sc = Math.min(1.25, avail / PW);
+    const sc = 1;
     const slots = v.struct.map(s => {
       if (s.taken) return '';
       const left = (s.x + (maxN - 1) / 2) * (W + GAP), top = s.r * DY;
       if (!s.up) return `<div class="slot" style="left:${left}px; top:${top}px; z-index:${s.r}"><div class="back">${['I', 'II', 'III'][v.age - 1]}</div></div>`;
       const c = CARDS[s.id];
       const cost = s.free ? { ok: s.cost.total <= v.pl[me].coins, txt: s.cost.chain ? '🔗' : s.cost.total ? s.cost.total + '🪙' : 'free' } : null;
-      return `<button class="slot ${s.free ? 'fr' : ''}" data-a="card" data-i="${s.i}" style="left:${left}px; top:${top}px; z-index:${s.r}">${cardFace(c, { cost })}</button>`;
+      return `<button class="slot ${s.free ? 'fr' : ''} ${ui.sel === s.i ? 'picked' : ''}" data-a="card" data-hov="c${s.i}" data-i="${s.i}" style="left:${left}px; top:${top}px; z-index:${s.r}">${cardFace(c, { cost })}</button>`;
     }).join('');
-    main = `<div class="stage" style="height:${PH * sc + 4}px"><div class="pyr" style="width:${PW}px; height:${PH}px; transform:scale(${sc})">${slots}</div></div>`;
+    main = `<div class="stage" style="height:${PH + 4}px"><div class="pyr" data-pw="${PW}" data-ph="${PH}" style="width:${PW}px; height:${PH}px">${slots}</div></div>`;
   }
 
   let choose = '';
@@ -526,45 +548,93 @@ export function render(root, v, ctx) {
     if (ui.lastEnd !== key) { ui.lastEnd = key; flash(`<div style="font-size:54px">${v.winner === me ? '👑' : '🏳️'}</div><h2>${v.winner === me ? 'Victory' : 'Defeat'}</h2><div class="mut">${esc(v.why)}</div>`, 3500); }
   } else ui.lastEnd = null;
 
-  root.innerHTML = `<div class="tc">
-  ${status(st, cls)}
-  ${choose}${end}
-  ${board(v, opp, pn, false)}
-  ${v.phase !== 'draft' ? mil : ''}
-  ${v.phase !== 'draft' ? `<div class="discs">${v.tokens.map(d => `<button class="disc" data-a="dsc" data-d="${d}">${DI[d]}</button>`).join('')}</div>` : ''}
-  ${main}
-  ${board(v, me, ctx.names[me], true)}
-  ${v.phase === 'play' ? `<div class="tr-row"><span>Your buy prices:</span>${RES.map(r => `<span>${RI[r]} ${v.prices[r]}🪙</span>`).join('')}<span>· discard ${v.sell}🪙</span></div>` : ''}
-  </div>`;
+  if (ui.sel != null && (v.phase !== 'play' || !v.struct[ui.sel] || v.struct[ui.sel].taken)) ui.sel = null;
+  ui.args = [root, v, ctx];
 
+  root.innerHTML = `<div class="tc">
+  <div class="tc-head">${status(st, cls)}${choose}${end}</div>
+  <div class="tc-grid">
+    <aside class="tc-opp">${board(v, opp, pn, false)}</aside>
+    <section class="tc-mid">
+      ${v.phase !== 'draft' ? mil : ''}
+      ${v.phase !== 'draft' ? `<div class="discs">${v.tokens.map(d => `<button class="disc" data-a="dsc" data-d="${d}" data-hov="d${d}" title="${DISC[d][0]}">${DI[d]}</button>`).join('')}</div>` : ''}
+      ${main}
+      ${v.phase === 'play' ? `<div class="tr-row"><span>Your buy prices:</span>${RES.map(r => `<span>${RI[r]} ${v.prices[r]}🪙</span>`).join('')}<span>· discard ${v.sell}🪙</span></div>` : ''}
+    </section>
+    <aside class="tc-me">${board(v, me, ctx.names[me], true)}</aside>
+    <aside class="tc-insp desk">${inspHTML(v, ctx, myTurn)}</aside>
+  </div></div>`;
+
+  // fit the card pyramid to its column
+  const stage = root.querySelector('.stage'), pyr = root.querySelector('.pyr');
+  if (stage && pyr) {
+    const sc = Math.min(isDesk() ? 1.8 : 1.25, (stage.clientWidth - 8) / +pyr.dataset.pw);
+    pyr.style.transform = `scale(${sc})`; stage.style.height = (+pyr.dataset.ph * sc + 8) + 'px';
+  }
+
+  root.onmouseover = e => {
+    if (!isDesk() || ui.sel != null) return;
+    const el = e.target.closest('[data-hov]'); if (!el) return;
+    if (ui.hover === el.dataset.hov) return;
+    ui.hover = el.dataset.hov;
+    const ins = root.querySelector('.tc-insp'); if (ins) ins.innerHTML = inspHTML(v, ctx, myTurn);
+  };
+
+  const doAct = (x, slot, mon) => {
+    ui.sel = null; ui.hover = null; closeSheet();
+    if (x === 'build') ctx.send({ type: 'build', slot });
+    if (x === 'sell') ctx.send({ type: 'sell', slot });
+    if (x === 'mon') ctx.send({ type: 'mon', slot, mon });
+  };
   delegate(root, {
     pick: el => ctx.send({ type: 'pick', mon: +el.dataset.m }),
     ch: el => ctx.send({ type: 'choose', v: isNaN(+el.dataset.v) ? el.dataset.v : +el.dataset.v }),
     again: () => ctx.send({ type: 'again' }),
-    mon: el => { const m = MON[+el.dataset.m]; openSheet(`<div class="tc">${monFace(m)}</div><h2 style="margin-top:12px">${m.n}</h2><div class="mut sm-t">Monument · cost ${costChips(m.cost) ? '' : 'free'}</div><div class="tc"><div class="res">${costChips(m.cost)}</div></div><ul>${effTxt(m.e)}</ul>`); },
-    dsc: el => { const d = el.dataset.d; openSheet(`<div style="text-align:center"><div class="tc"><span class="disc" style="margin:0 auto; width:64px; height:64px; font-size:32px">${DI[d]}</span></div><h2 style="margin-top:10px">${DISC[d][0]}</h2><p>${DISC[d][1]}</p></div>`); },
+    act: el => doAct(el.dataset.x, ui.sel, +el.dataset.m),
+    unsel: () => { ui.sel = null; render(root, v, ctx); },
+    mon: el => { if (isDesk()) return; const m = MON[+el.dataset.m]; openSheet(`<div class="tc">${monFace(m)}</div><h2 style="margin-top:12px">${m.n}</h2><ul>${effTxt(m.e)}</ul>`); },
+    dsc: el => { if (isDesk()) return; const d = el.dataset.d; openSheet(`<div style="text-align:center"><div class="tc"><span class="disc" style="margin:0 auto; width:64px; height:64px; font-size:32px">${DI[d]}</span></div><h2 style="margin-top:10px">${DISC[d][0]}</h2><p>${DISC[d][1]}</p></div>`); },
     card: el => {
-      const s = v.struct[+el.dataset.i], c = CARDS[s.id];
-      const can = myTurn && s.free, P = v.pl[me];
-      const mons = P.mons.filter(m => !m.built).map(m => { const mc = v.monCosts[m.id]; return `<button data-x="mon" data-m="${m.id}" ${can && mc.total <= P.coins ? '' : 'disabled'}>🏛️ <span class="grow">Raise <b>${MON[m.id].n}</b><br><span class="mut sm-t">${effIcons(MON[m.id].e)}</span></span><b>${mc.total}🪙</b></button>`; }).join('');
-      openSheet(`<div class="tc">${cardFace(c, { big: true })}
-        <div style="text-align:center; margin-top:8px"><span class="pill" style="background:${COL[c.col]}; color:#fff; border:0">${COLN[c.col]}</span></div>
-        <ul style="font-size:14px">${effTxt(c.e)}</ul>
-        ${can ? `<div class="acts">
-          <button class="pri" data-x="build" ${s.cost.total <= P.coins ? '' : 'disabled'}>🔨 <span class="grow">Build</span><b>${s.cost.chain ? '🔗 free' : s.cost.total ? s.cost.total + '🪙' : 'free'}</b></button>
-          <button data-x="sell">💰 <span class="grow">Discard for coins</span><b>+${v.sell}🪙</b></button>
-          ${mons}</div>` : `<p class="mut" style="text-align:center">${s.free ? 'Wait for your turn.' : 'Covered: take the cards on top first.'}</p>`}</div>`, sh => {
-        sh.querySelectorAll('[data-x]').forEach(b => b.onclick = () => {
-          const x = b.dataset.x; closeSheet();
-          if (x === 'build') ctx.send({ type: 'build', slot: s.i });
-          if (x === 'sell') ctx.send({ type: 'sell', slot: s.i });
-          if (x === 'mon') ctx.send({ type: 'mon', slot: s.i, mon: +b.dataset.m });
-        });
+      const i = +el.dataset.i;
+      if (isDesk()) { ui.sel = ui.sel === i ? null : i; ui.hover = null; return render(root, v, ctx); }
+      const s = v.struct[i], c = CARDS[s.id];
+      openSheet(`<div class="tc">${cardDetail(v, ctx, myTurn, s, c)}</div>`, sh => {
+        sh.querySelectorAll('[data-a=act]').forEach(b => b.onclick = () => doAct(b.dataset.x, s.i, +b.dataset.m));
       });
     },
   });
 }
-const ui = { lastEnd: null };
+
+function cardDetail(v, ctx, myTurn, s, c) {
+  const me = ctx.seat, P = v.pl[me], can = myTurn && s.free;
+  const mons = P.mons.filter(m => !m.built).map(m => { const mc = v.monCosts[m.id]; return `<button data-a="act" data-x="mon" data-m="${m.id}" ${can && mc.total <= P.coins ? '' : 'disabled'}>🏛️ <span class="grow">Raise <b>${MON[m.id].n}</b><br><span class="mut sm-t">${effIcons(MON[m.id].e)}</span></span><b>${mc.total}🪙</b></button>`; }).join('');
+  return `${cardFace(c, { big: true })}
+    <div style="text-align:center; margin-top:10px"><span class="pill" style="background:${COL[c.col]}; color:#fff; border:0">${COLN[c.col]} · Age ${c.age}</span></div>
+    <ul class="efl">${effTxt(c.e)}</ul>
+    ${can ? `<div class="acts">
+      <button class="pri" data-a="act" data-x="build" ${s.cost.total <= P.coins ? '' : 'disabled'}>🔨 <span class="grow">Build</span><b>${s.cost.chain ? '🔗 free' : s.cost.total ? s.cost.total + '🪙' : 'free'}</b></button>
+      <button data-a="act" data-x="sell">💰 <span class="grow">Discard for coins</span><b>+${v.sell}🪙</b></button>
+      ${mons}</div>` : `<p class="mut" style="text-align:center">${!s.free ? 'Covered: take the cards on top first.' : v.phase === 'play' ? 'Wait for your turn.' : ''}</p>`}`;
+}
+
+function inspHTML(v, ctx, myTurn) {
+  const key = ui.sel != null ? 'c' + ui.sel : ui.hover;
+  if (key && key[0] === 'c') {
+    const s = v.struct[+key.slice(1)];
+    if (s && !s.taken && s.id != null) return `<div class="insp-h">${ui.sel != null ? 'Selected card <button class="chip" data-a="unsel">✕</button>' : 'Card preview · click to select'}</div>${cardDetail(v, ctx, myTurn && ui.sel != null, s, CARDS[s.id])}`;
+    if (s && !s.taken) return `<div class="insp-h">Face-down card</div><p class="mut">It will be revealed when the cards covering it are taken.</p>`;
+  }
+  if (key && key[0] === 'm') { const m = MON[+key.slice(1)]; return `<div class="insp-h">Monument</div><div class="bigmon">${monFace(m)}</div><ul class="efl">${effTxt(m.e)}</ul>`; }
+  if (key && key[0] === 'd') { const d = key.slice(1); return `<div class="insp-h">Discovery</div><div style="text-align:center"><span class="disc" style="display:inline-grid; width:80px; height:80px; font-size:40px">${DI[d]}</span><h2 style="margin-top:12px">${DISC[d][0]}</h2><p>${DISC[d][1]}</p></div>`; }
+  return `<div class="insp-h">Inspector</div>
+    <p class="mut" style="font-size:14px">${v.phase === 'draft' ? 'Hover a monument to read it, click to draft it.' : 'Hover any card, monument or discovery to read it. <b>Click a glowing card</b> to select it and choose an action here.'}</p>
+    <div class="legendc">${RES.map(r => `<span>${RI[r]} ${RES_N[r]}</span>`).join('')}<span>🪙 Coins</span><span>🛡️ Shield</span><span>⭐ Victory point</span><span>🔗 Free via chain</span><span>⟳ Extra turn</span></div>`;
+}
+const ui = { lastEnd: null, sel: null, hover: null, args: null };
+if (typeof window !== 'undefined') {
+  let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (ui.args && document.querySelector('.tc')) render(...ui.args); }, 150); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && ui.sel != null && ui.args) { ui.sel = null; render(...ui.args); } });
+}
 
 export function rules() {
   return `<h2>👑 Twin Crowns</h2>

@@ -1,11 +1,11 @@
 // HIDDEN RANKS — original 2-player hidden-information battle game.
 // Secretly deploy your army; ranks are revealed only in combat. Capture the enemy Banner.
-import { esc, delegate, status, flash } from '../ui.js?v=4';
+import { esc, delegate, status, flash } from '../ui.js?v=5';
 
 export const meta = {
   id: 'ranks', name: 'Hidden Ranks', color: '#e0a93b',
   blurb: 'Secret armies. Bluff, scout, capture the Banner.',
-  art: `<svg viewBox="0 0 80 80"><rect width="80" height="80" fill="#3d5a2a"/><g stroke="#2f4720" stroke-width="1">${[16,32,48,64].map(x=>`<line x1="${x}" y1="0" x2="${x}" y2="80"/><line x1="0" y1="${x}" x2="80" y2="${x}"/>`).join('')}</g><rect x="34" y="34" width="12" height="12" fill="#3f7fb0"/><rect x="18" y="50" width="12" height="13" rx="3" fill="#2b8a8a"/><rect x="50" y="18" width="12" height="13" rx="3" fill="#c9842b"/><text x="24" y="60" font-size="9" font-weight="700" text-anchor="middle" fill="#fff">9</text><path d="M56 21v8M56 21h5l-1.5 2 1.5 2h-5" stroke="#fff" stroke-width="1.6" fill="none"/></svg>`,
+  art: `<svg viewBox="0 0 80 80" preserveAspectRatio="xMidYMid slice"><rect width="80" height="80" fill="#3d5a2a"/><g stroke="#2f4720" stroke-width="1">${[16,32,48,64].map(x=>`<line x1="${x}" y1="0" x2="${x}" y2="80"/><line x1="0" y1="${x}" x2="80" y2="${x}"/>`).join('')}</g><rect x="34" y="34" width="12" height="12" fill="#3f7fb0"/><rect x="18" y="50" width="12" height="13" rx="3" fill="#2b8a8a"/><rect x="50" y="18" width="12" height="13" rx="3" fill="#c9842b"/><text x="24" y="60" font-size="9" font-weight="700" text-anchor="middle" fill="#fff">9</text><path d="M56 21v8M56 21h5l-1.5 2 1.5 2h-5" stroke="#fff" stroke-width="1.6" fill="none"/></svg>`,
 };
 
 export const N = 10;
@@ -146,7 +146,22 @@ const CSS = `
 .clash .pcb{width:64px; height:64px; border-radius:12px; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:28px; color:#fff; font-weight:800; position:relative}
 .clash .pcb small{font-size:13px} .clash .pcb.dead{filter:grayscale(1) brightness(.6)} .clash .pcb.dead::after{content:'✕'; position:absolute; font-size:48px; color:#ff5d5d}
 `;
-function ensureStyle() { if (!document.getElementById('hr-css')) { const s = document.createElement('style'); s.id = 'hr-css'; s.textContent = CSS; document.head.appendChild(s); } }
+const DESK = `
+.hr .hr-grid{display:flex; flex-direction:column}
+.hr .hr-s{display:contents} .hr .hr-top{order:0} .hr .hr-b{order:1} .hr .hr-bot{order:2}
+.hr .board{container-type:inline-size}
+.hr .pc .ic{font-size:clamp(11px,3.7cqw,34px)} .hr .pc .rk{font-size:clamp(8px,2.3cqw,17px)}
+.hr .sq.mv{cursor:pointer} .hr .sq.mv:hover .pc{transform:translateY(-5px)} .hr .sq.tg{cursor:pointer}
+.hr .lb{display:flex; align-items:center; gap:8px; margin-top:6px}
+@media (min-width:900px){
+  .hr .hr-grid{display:grid; grid-template-columns:minmax(0,auto) 340px; grid-template-areas:"b s" "b bot"; grid-template-rows:auto 1fr; gap:0 22px; justify-content:center; align-items:start}
+  .hr .hr-s{display:block; grid-area:s} .hr .hr-bot{grid-area:bot} .hr .hr-b{grid-area:b; width:min(calc(100vw - 440px), calc(100dvh - 190px), 860px)}
+  .hr .board{margin-top:0; padding:12px; border-radius:22px} .hr .grid{gap:4px} .hr .sq{border-radius:7px}
+  .hr .pc{border-radius:9px}
+  .hr .legend{grid-template-columns:1fr 1fr}
+  .hr .mini{width:30px; height:30px; font-size:16px}
+}`;
+function ensureStyle() { if (!document.getElementById('hr-css2')) { const s2 = document.createElement('style'); s2.id = 'hr-css2'; s2.textContent = DESK; document.head.appendChild(s2); } if (!document.getElementById('hr-css')) { const s = document.createElement('style'); s.id = 'hr-css'; s.textContent = CSS; document.head.appendChild(s); } }
 const piece = (p, { big = false } = {}) => {
   const t = TEAM[p.o];
   if (p.k == null) return `<span class="pc back" style="background:${t.c}; --d:${t.d}"><span class="emb"></span></span>`;
@@ -186,21 +201,30 @@ export function render(root, v, ctx) {
     if (ui.sel === key) cl.push('sel');
     if (targets.has(key)) cl.push('tg', p ? 'atk' : '');
     if (v.last && ((v.last.from[0] === r && v.last.from[1] === c) || (v.last.to[0] === r && v.last.to[1] === c))) cl.push('lm');
-    if (v.phase === 'setup' && zone(me).includes(r)) cl.push('zn');
+    if (v.phase === 'setup' && zone(me).includes(r)) cl.push('zn', 'mv');
+    if (myTurn && v.moves?.[key]) cl.push('mv');
     cells += `<button class="${cl.join(' ')}" data-a="cell" data-k="${key}">${p ? piece(p) : ''}</button>`;
   }
   const lost = s => v.lost[s].slice().sort((a, b) => (typeof b === 'number' ? b : 0) - (typeof a === 'number' ? a : 0)).map(k => `<span class="mini" style="background:${TEAM[s].c}">${ICONS[k]}</span>`).join('') || '<span class="mut sm-t">none yet</span>';
 
-  root.innerHTML = `<div class="hr">
-  ${status(st, cls)}
-  ${v.phase === 'setup' ? `<div class="bar">${v.ready[me] ? '<button data-a="unready">✏️ Edit</button>' : `<button data-a="shuffle">🔀 Shuffle</button><button class="pri" data-a="ready" ${ctx.online ? '' : 'disabled'}>✔ Ready</button>`}</div>
-    <div class="mut sm-t" style="text-align:center; margin-top:6px">${esc(pn)}: ${v.ready[opp] ? '✔ ready' : 'deploying…'}</div>` : ''}
-  ${v.phase === 'end' && me === 0 ? '<div class="bar"><button class="pri big" data-a="again">⚔️ Rematch</button></div>' : ''}
-  <div class="board"><div class="grid">${cells}</div></div>
-  <div class="side"><div class="t" style="color:${TEAM[opp].c}">${esc(pn)} lost</div><div class="lost">${lost(opp)}</div>
-    <div class="t" style="color:${TEAM[me].c}; margin-top:8px">You lost</div><div class="lost">${lost(me)}</div></div>
-  <div class="legend">${Object.entries(PIECES).sort((a, b) => (isNaN(b[0]) ? -1 : +b[0]) - (isNaN(a[0]) ? -1 : +a[0])).map(([k, p]) => `<span>${ICONS[k]} ${typeof +k === 'number' && !isNaN(+k) ? `<b>${k}</b> ` : ''}${p.n} ×${p.c}</span>`).join('')}</div>
-  </div>`;
+  const bt = v.battle;
+  const lastBattle = bt ? `<div class="side"><div class="t">Last battle</div><div class="lb"><span class="mini" style="background:${TEAM[bt.att.o].c}">${ICONS[bt.att.k]}</span> ⚔️ <span class="mini" style="background:${TEAM[bt.def.o].c}">${ICONS[bt.def.k]}</span>
+    <span class="mut sm-t">${bt.res === 'win' ? 'attacker won' : bt.res === 'lose' ? 'defender held' : 'both fell'}</span></div></div>` : '';
+  root.innerHTML = `<div class="hr"><div class="hr-grid">
+  <div class="hr-s"><div class="hr-top">
+    ${status(st, cls)}
+    ${v.phase === 'setup' ? `<div class="bar">${v.ready[me] ? '<button data-a="unready">✏️ Edit</button>' : `<button data-a="shuffle">🔀 Shuffle</button><button class="pri" data-a="ready" ${ctx.online ? '' : 'disabled'}>✔ Ready</button>`}</div>
+      <div class="mut sm-t" style="text-align:center; margin-top:6px">${esc(pn)}: ${v.ready[opp] ? '✔ ready' : 'deploying…'}</div>` : ''}
+    ${v.phase === 'end' && me === 0 ? '<div class="bar"><button class="pri big" data-a="again">⚔️ Rematch</button></div>' : ''}
+  </div></div>
+  <div class="hr-b"><div class="board"><div class="grid">${cells}</div></div></div>
+  <div class="hr-bot">
+    ${lastBattle}
+    <div class="side"><div class="t" style="color:${TEAM[opp].c}">${esc(pn)} lost</div><div class="lost">${lost(opp)}</div>
+      <div class="t" style="color:${TEAM[me].c}; margin-top:8px">You lost</div><div class="lost">${lost(me)}</div></div>
+    <div class="legend">${Object.entries(PIECES).sort((a, b) => (isNaN(b[0]) ? -1 : +b[0]) - (isNaN(a[0]) ? -1 : +a[0])).map(([k, p]) => `<span>${ICONS[k]} ${!isNaN(+k) ? `<b>${k}</b> ` : ''}${p.n} ×${p.c}</span>`).join('')}</div>
+  </div>
+  </div></div>`;
 
   delegate(root, {
     cell: el => {

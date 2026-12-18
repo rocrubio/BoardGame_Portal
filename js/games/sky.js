@@ -1,12 +1,12 @@
 // SILENT APPROACH — original co-operative dice-placement game for 2.
 // Both crew roll 4 secret dice per round and, without talking, take turns placing
 // them on a shared control panel to bring the craft in safely over 7 rounds.
-import { esc, delegate, dieSVG, status, flash } from '../ui.js?v=4';
+import { esc, delegate, dieSVG, status, flash } from '../ui.js?v=5';
 
 export const meta = {
   id: 'sky', name: 'Silent Approach', color: '#3aa0ff',
   blurb: 'Co-op · secret dice · no talking. Land it together.',
-  art: `<svg viewBox="0 0 80 80"><defs><linearGradient id="sa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d5fa8"/><stop offset="1" stop-color="#0b2240"/></linearGradient></defs><rect width="80" height="80" fill="url(#sa)"/><path d="M8 18 Q40 30 70 64" stroke="#9fd0ff" stroke-width="2" stroke-dasharray="3 4" fill="none"/><rect x="50" y="62" width="26" height="6" rx="2" fill="#e8eef6" opacity=".9"/><path d="M28 28 l10 3 -2 -7 3 1 3 8 8 2 -1 3 -7 -1 -2 7 -3 -1 1 -7 -10 -2z" fill="#fff"/></svg>`,
+  art: `<svg viewBox="0 0 80 80" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="sa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d5fa8"/><stop offset="1" stop-color="#0b2240"/></linearGradient></defs><rect width="80" height="80" fill="url(#sa)"/><path d="M8 18 Q40 30 70 64" stroke="#9fd0ff" stroke-width="2" stroke-dasharray="3 4" fill="none"/><rect x="50" y="62" width="26" height="6" rx="2" fill="#e8eef6" opacity=".9"/><path d="M28 28 l10 3 -2 -7 3 1 3 8 8 2 -1 3 -7 -1 -2 7 -3 -1 1 -7 -10 -2z" fill="#fff"/></svg>`,
 };
 
 export const ROUNDS = 7, LAST = 6, BASE_LOW = 5, BASE_HIGH = 8;
@@ -270,7 +270,23 @@ const CSS = `
 .sa .tok{display:inline-block; width:12px; height:12px; border-radius:3px; transform:rotate(45deg); background:#24364c; margin:0 3px}
 .sa .tok.on{background:#c9a2ff; box-shadow:0 0 8px #c9a2ff}
 `;
-function ensureStyle() { if (!document.getElementById('sa-css')) { const s = document.createElement('style'); s.id = 'sa-css'; s.textContent = CSS; document.head.appendChild(s); } }
+const DESK = `
+.sa .sock{cursor:pointer} .sa .sock:not(:disabled):hover{transform:scale(1.06)}
+.sa .dbtn:not(:disabled){cursor:pointer} .sa .dbtn:not(:disabled):not(.sel):hover{transform:translateY(-4px)}
+.sa .keys{margin-top:10px; font-size:12px; color:#8fa3bd; text-align:center}
+@media (min-width:900px){
+  .sa .sa-grid{display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,1fr); gap:18px; align-items:start}
+  .sa .strip{padding:14px; gap:8px} .sa .cell{height:96px; border-radius:14px} .sa .cell .n{font-size:11px}
+  .sa .cell .cr svg{width:38px; height:38px} .sa .cell .tr svg{width:20px; height:20px}
+  .sa .inst{gap:14px; margin-top:14px} .sa .gauge{padding:14px 14px 10px} .sa .gauge .cap{font-size:13px}
+  .sa .panel{margin-top:0; padding:20px; gap:20px 18px}
+  .sa .grp .gl{font-size:12px; margin-bottom:8px}
+  .sa .sock{width:58px; height:58px; border-radius:14px} .sa .sock svg{width:46px; height:46px} .sa .sock .h{font-size:12px}
+  .sa .socks{gap:9px}
+  .sa .tray{margin-top:14px; padding:20px} .sa .mydice{gap:18px; min-height:84px} .sa .dbtn svg{width:72px; height:72px}
+  .sa .hdr{margin:16px 2px}
+}`;
+function ensureStyle() { if (!document.getElementById('sa-css2')) { const s2 = document.createElement('style'); s2.id = 'sa-css2'; s2.textContent = DESK; document.head.appendChild(s2); } if (!document.getElementById('sa-css')) { const s = document.createElement('style'); s.id = 'sa-css'; s.textContent = CSS; document.head.appendChild(s); } }
 
 function attitude(tilt, lim) {
   const ang = (tilt / lim) * 50;
@@ -351,6 +367,7 @@ export function render(root, v, ctx) {
     <span class="rolechip" style="background:${RC[me]}">${T[me]}</span>
     <button class="chip ico" data-a="theme" title="Switch theme">${T.toggle}</button>
   </div>
+  <div class="sa-grid"><div class="sa-l">
   <div class="strip">${cells}</div>
   <div class="inst">
     <div class="gauge">${attitude(v.tilt, lim)}<div class="cap">${T.balance} · crash ±${lim}</div></div>
@@ -360,11 +377,13 @@ export function render(root, v, ctx) {
   ${v.phase === 'brief' && !v.ready[ctx.seat] ? `<div class="btnbar"><button class="pri big" data-a="ready">🎲 Ready, roll</button></div>` : ''}
   ${v.phase === 'end' ? `<div class="btnbar">${ctx.seat === 0 ? '<button class="pri big" data-a="again">New flight</button>' : '<span class="mut" style="text-align:center">Host can start a new flight</span>'}</div>` : ''}
   ${v.phase === 'place' ? `<div class="tray">
-    <div class="mydice">${v.myDice.map((x, i) => `<button class="dbtn ${ui.die === i ? 'sel' : ''}" data-a="die" data-i="${i}" ${myTurn ? '' : 'disabled'}>${dieSVG(ui.die === i ? x + ui.shift : x, { size: 56, fill: RC[me], pip: '#0a1018' })}</button>`).join('') || '<span class="mut">All your dice are placed</span>'}</div>
+    <div class="mydice">${v.myDice.map((x, i) => `<button class="dbtn ${ui.die === i ? 'sel' : ''}" data-a="die" data-i="${i}" title="Die ${i + 1} (key ${i + 1})" ${myTurn ? '' : 'disabled'}>${dieSVG(ui.die === i ? x + ui.shift : x, { size: 56, fill: RC[me], pip: '#0a1018' })}</button>`).join('') || '<span class="mut">All your dice are placed</span>'}</div>
     ${myTurn && ui.die != null && v.focus ? `<div class="focusrow"><button class="round" data-a="sh" data-d="-1">−</button><span class="mut sm-t">✨ ${Math.abs(ui.shift)}/${v.focus} focus → <b style="color:#fff">${curVal}</b></span><button class="round" data-a="sh" data-d="1">+</button></div>` : ''}
     ${myTurn && !v.legal.length ? `<button data-a="discard">${ui.die == null ? 'No legal moves: pick a die to discard' : 'Discard this die'}</button>` : ''}
     <div class="partner">${esc(pname)}: ${Array.from({ length: v.partnerDice }, () => dieSVG(null, { size: 20, fill: '#2a3a50', pip: '#fff', hidden: true })).join('') || 'done'}</div>
   </div>` : ''}
+  <div class="last">${esc(last)}</div>
+  </div><div class="sa-r">
   <div class="panel">
     ${grp('balance', ['balC', 'balF'])}
     ${grp('thrust', ['thrC', 'thrF'])}
@@ -374,9 +393,11 @@ export function render(root, v, ctx) {
     ${grp('brakes', ['brake0', 'brake1', 'brake2'], `stop ≤${brakePower(v)}`)}
     ${grp('focus', ['foc0', 'foc1', 'foc2'], `${'<i class="tok on"></i>'.repeat(v.focus)}${'<i class="tok"></i>'.repeat(3 - v.focus)}`)}
   </div>
-  <div class="last">${esc(last)}</div>
+  <div class="keys desk">Keys: <span class="kbd">1</span>–<span class="kbd">4</span> pick die · <span class="kbd">←</span><span class="kbd">→</span> focus ±1 · <span class="kbd">Esc</span> cancel · <span class="kbd">R</span> ready</div>
+  </div></div>
   </div>`;
 
+  ui.args = [root, v, ctx];
   delegate(root, {
     die: el => { const i = +el.dataset.i; ui.die = ui.die === i ? null : i; ui.shift = 0; render(root, v, ctx); },
     sh: el => { if (ui.die == null) return; const n = ui.shift + +el.dataset.d; const val = v.myDice[ui.die] + n; if (Math.abs(n) <= v.focus && val >= 1 && val <= 6) ui.shift = n; render(root, v, ctx); },
@@ -422,3 +443,16 @@ export function rules() {
   <h3>Landing (round 7)</h3><ul><li>Thrust doesn't move you: the sum must be ≤ stopping power. Tilt 0, all ${T.gear} and ${T.flaps} out, no ${T.traffic} left.</li></ul>
   <p class="mut">Tap 🚀/✈️ in the game to switch between airliner and space dock. Only your phone changes.</p>`;
 }
+
+if (typeof document !== 'undefined') document.addEventListener('keydown', e => {
+  if (!ui.args || !document.querySelector('.sa') || e.target.closest('input,textarea')) return;
+  const [root, v, ctx] = ui.args;
+  const myTurn = v.phase === 'place' && v.turn === ctx.seat;
+  if (/^[1-4]$/.test(e.key) && myTurn && +e.key <= v.myDice.length) { ui.die = +e.key - 1; ui.shift = 0; render(root, v, ctx); }
+  else if (e.key === 'Escape' && ui.die != null) { ui.die = null; ui.shift = 0; render(root, v, ctx); }
+  else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === '-' || e.key === '+') && ui.die != null) {
+    const n = ui.shift + (e.key === 'ArrowLeft' || e.key === '-' ? -1 : 1), val = v.myDice[ui.die] + n;
+    if (Math.abs(n) <= v.focus && val >= 1 && val <= 6) { ui.shift = n; render(root, v, ctx); }
+  }
+  else if ((e.key === 'r' || e.key === 'R') && v.phase === 'brief' && !v.ready[ctx.seat]) ctx.send({ type: 'ready' });
+});

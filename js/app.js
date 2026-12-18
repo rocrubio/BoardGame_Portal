@@ -1,8 +1,8 @@
-import { Host, Guest, newCode } from './net.js?v=4';
-import * as sky from './games/sky.js?v=4';
-import * as ranks from './games/ranks.js?v=4';
-import * as crowns from './games/crowns.js?v=4';
-import { esc, toast, openSheet, closeSheet } from './ui.js?v=4';
+import { Host, Guest, newCode } from './net.js?v=5';
+import * as sky from './games/sky.js?v=5';
+import * as ranks from './games/ranks.js?v=5';
+import * as crowns from './games/crowns.js?v=5';
+import { esc, toast, openSheet, closeSheet } from './ui.js?v=5';
 
 const GAMES = { [sky.meta.id]: sky, [ranks.meta.id]: ranks, [crowns.meta.id]: crowns };
 const app = document.getElementById('app');
@@ -32,19 +32,21 @@ function home() {
       <div class="tile-txt"><b>${g.meta.name}</b><span>${g.meta.blurb}</span></div>
       <span class="tile-go">Create ›</span>
     </button>`).join('');
-  app.innerHTML = `
+  app.innerHTML = `<div class="home">
     <section class="hero">
       <h1>Play together,<br>anywhere.</h1>
-      <p class="mut">Two phones, one room code. Works on any wifi or mobile data.</p>
+      <p class="mut">Two computers (or phones), one room code. Works on any network.</p>
     </section>
     <div class="stack">
-      <div class="namebox"><span>👤</span><input id="nm" maxlength="20" placeholder="Your name" value="${esc(getName())}"></div>
-      <div class="games">${tiles}</div>
-      <div class="joinbox">
-        <input id="jc" maxlength="5" placeholder="ROOM CODE" autocapitalize="characters" autocomplete="off">
-        <button id="jb" class="pri">Join</button>
+      <div class="ctl">
+        <div class="namebox"><span>👤</span><input id="nm" maxlength="20" placeholder="Your name" value="${esc(getName())}"></div>
+        <div class="joinbox">
+          <input id="jc" maxlength="5" placeholder="ROOM CODE" autocapitalize="characters" autocomplete="off">
+          <button id="jb" class="pri">Join room</button>
+        </div>
       </div>
-    </div>`;
+      <div class="games">${tiles}</div>
+    </div></div>`;
   const nm = document.getElementById('nm');
   const saveName = () => localStorage.setItem('bgp-name', nm.value.trim());
   nm.oninput = saveName;
@@ -132,20 +134,24 @@ function hostSession(code, gid) {
       if (seat === 0) toast(e.message); else host.send({ t: 'err', msg: e.message });
     }
   };
+  let alive = true;
   const host = new Host(code, {
-    onStatus: s => setDot(s === 'online' ? (online ? 'on' : 'wait') : 'off'),
+    onStatus: s => alive && setDot(s === 'online' ? (online ? 'on' : 'wait') : 'off'),
     onGuest: (on, name) => {
+      if (!alive) return;
       online = on; setDot(on ? 'on' : 'wait');
       if (name) names[1] = name;
       toast(on ? `${names[1]} is here` : `${names[1]} lost connection`);
       push();
     },
     onHello: (name, changed) => {
+      if (!alive) return;
       names[1] = name;
       if (changed) toast(`${name} joined`);
       push();
     },
     onMessage: m => {
+      if (!alive) return;
       if (m.t === 'action') act(1, m.action);
       else if (m.t === 'chat') {
         if (game.chatLock && game.chatLock(state)) return;
@@ -155,7 +161,7 @@ function hostSession(code, gid) {
     },
   });
   chatSend = text => { addChat(0, names[0], text, true); host.send({ t: 'chat', seat: 0, text }); };
-  session = { code, game: () => game, destroy: () => host.destroy() };
+  session = { code, game: () => game, destroy: () => { alive = false; host.destroy(); } };
   push();
 }
 
@@ -166,13 +172,16 @@ function guestSession(code) {
   let game = null, view = null, names = ['Host', getName()], online = false;
   document.getElementById('pre').innerHTML = `<div class="waiting"><b>Connecting…</b><span>Room ${code}</span></div>`;
   const draw = () => { if (game && view) renderGame(game, view, 1, names, send, online); };
+  let alive = true;
   const guest = new Guest(code, getName(), {
     onStatus: s => {
+      if (!alive) return;
       online = s === 'online'; setDot(online ? 'on' : s === 'nohost' ? 'wait' : 'off');
       if (!view) document.getElementById('pre').innerHTML = `<div class="waiting"><b>${s === 'offline' ? 'Connecting…' : s === 'nohost' ? 'Waiting for host' : 'Connected'}</b><span>Room ${code}${s === 'nohost' ? ' · the host must have the game open' : ''}</span></div>`;
       else draw();
     },
     onMessage: m => {
+      if (!alive) return;
       if (m.t === 'state') {
         game = GAMES[m.g]; view = m.view; names = m.names;
         document.body.dataset.game = m.g;
@@ -186,7 +195,7 @@ function guestSession(code) {
   });
   const send = action => { if (!guest.send({ t: 'action', action })) toast('Not connected, retrying…'); };
   chatSend = text => { if (guest.send({ t: 'chat', text })) addChat(1, names[1], text, true); else toast('Not connected'); };
-  session = { code, game: () => game, destroy: () => guest.destroy() };
+  session = { code, game: () => game, destroy: () => { alive = false; guest.destroy(); } };
 }
 
 route();
