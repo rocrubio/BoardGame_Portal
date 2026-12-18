@@ -1,8 +1,8 @@
-import { Host, Guest, newCode } from './net.js?v=5';
-import * as sky from './games/sky.js?v=5';
-import * as ranks from './games/ranks.js?v=5';
-import * as crowns from './games/crowns.js?v=5';
-import { esc, toast, openSheet, closeSheet } from './ui.js?v=5';
+import { Host, Guest, newCode } from './net.js?v=6';
+import * as sky from './games/sky.js?v=6';
+import * as ranks from './games/ranks.js?v=6';
+import * as crowns from './games/crowns.js?v=6';
+import { esc, toast, openSheet, closeSheet } from './ui.js?v=6';
 
 const GAMES = { [sky.meta.id]: sky, [ranks.meta.id]: ranks, [crowns.meta.id]: crowns };
 const app = document.getElementById('app');

@@ -1,7 +1,7 @@
 // SILENT APPROACH — original co-operative dice-placement game for 2.
 // Both crew roll 4 secret dice per round and, without talking, take turns placing
 // them on a shared control panel to bring the craft in safely over 7 rounds.
-import { esc, delegate, dieSVG, status, flash } from '../ui.js?v=5';
+import { esc, delegate, dieSVG, status, flash } from '../ui.js?v=6';
 
 export const meta = {
   id: 'sky', name: 'Silent Approach', color: '#3aa0ff',
@@ -270,23 +270,42 @@ const CSS = `
 .sa .tok{display:inline-block; width:12px; height:12px; border-radius:3px; transform:rotate(45deg); background:#24364c; margin:0 3px}
 .sa .tok.on{background:#c9a2ff; box-shadow:0 0 8px #c9a2ff}
 `;
+const BOARD = `
+.sa .sa-grid{padding:16px; border-radius:30px; position:relative;
+  background:var(--noise), radial-gradient(140% 90% at 50% 0%,#223a58 0%,#13233a 55%,#0c1726 100%);
+  box-shadow:inset 0 0 0 2px #4b6a8e, inset 0 0 0 10px #101d2e, inset 0 0 0 11px #d8b45a55, inset 0 2px 30px #0008, 0 3px 0 #2b3f57, 0 9px 0 #0a121c, 0 40px 80px #000c}
+.sa .sa-grid::before,.sa .sa-grid::after{content:''; position:absolute; width:10px; height:10px; border-radius:50%; top:9px; background:radial-gradient(circle at 35% 35%,#c7d3e0,#5a6b80); box-shadow:0 1px 2px #000}
+.sa .sa-grid::before{left:9px} .sa .sa-grid::after{right:9px}
+.sa .strip,.sa .gauge,.sa .panel,.sa .tray{background:#06101c88; border:1px solid #ffffff12; box-shadow:inset 0 3px 14px #000a, 0 1px 0 #ffffff10}
+.sa .cell{background:linear-gradient(#183150,#10233a); border:1px solid #2b4d74; box-shadow:inset 0 1px 0 #ffffff14}
+.sa .cell.goal{box-shadow:inset 0 0 0 3px #0003}
+.sa .sock{background:radial-gradient(circle at 50% 40%,#03070c,#0f1a27); box-shadow:inset 0 4px 8px #000, inset 0 -1px 0 #ffffff14, 0 1px 0 #ffffff18}
+.sa .sock .die svg,.sa .dbtn svg{filter:drop-shadow(0 3px 0 #0007) drop-shadow(0 6px 8px #0009)}
+.sa .grp .gl{color:#d8b45a; text-shadow:0 1px 0 #000}
+.sa .gauge .cap{color:#d8b45a}
+.sa .tray{background:var(--noise), linear-gradient(#1b2a3c,#0f1825); border-radius:22px}
+.sa .round{background:radial-gradient(circle at 40% 35%,#3a4c63,#1a2636); border:1px solid #5a7090; box-shadow:0 3px 0 #0a121c, 0 6px 10px #0008}
+.sa .hdr{padding:8px 14px; border-radius:14px; background:#0b1320cc; box-shadow:inset 0 0 0 1px #ffffff10}
+`;
 const DESK = `
 .sa .sock{cursor:pointer} .sa .sock:not(:disabled):hover{transform:scale(1.06)}
 .sa .dbtn:not(:disabled){cursor:pointer} .sa .dbtn:not(:disabled):not(.sel):hover{transform:translateY(-4px)}
 .sa .keys{margin-top:10px; font-size:12px; color:#8fa3bd; text-align:center}
 @media (min-width:900px){
-  .sa .sa-grid{display:grid; grid-template-columns:minmax(0,1.05fr) minmax(0,1fr); gap:18px; align-items:start}
-  .sa .strip{padding:14px; gap:8px} .sa .cell{height:96px; border-radius:14px} .sa .cell .n{font-size:11px}
-  .sa .cell .cr svg{width:38px; height:38px} .sa .cell .tr svg{width:20px; height:20px}
+  .sa .sa-grid{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:22px; align-items:stretch; padding:24px}
+  .sa .strip{padding:14px; gap:8px} .sa .cell{height:96px; border-radius:16px} .sa .cell .n{font-size:11px}
+  .sa .cell .cr svg{width:48px; height:48px} .sa .cell .tr svg{width:20px; height:20px}
   .sa .inst{gap:14px; margin-top:14px} .sa .gauge{padding:14px 14px 10px} .sa .gauge .cap{font-size:13px}
-  .sa .panel{margin-top:0; padding:20px; gap:20px 18px}
-  .sa .grp .gl{font-size:12px; margin-bottom:8px}
-  .sa .sock{width:58px; height:58px; border-radius:14px} .sa .sock svg{width:46px; height:46px} .sa .sock .h{font-size:12px}
+  .sa .panel{margin-top:0; padding:24px; gap:26px 22px; height:100%; align-content:space-between} .sa .sa-r{display:flex; flex-direction:column; height:100%} .sa .sa-r .panel{flex:1}
+  .sa .grp .gl{font-size:13px; margin-bottom:10px}
+  .sa .sock{width:72px; height:72px; border-radius:16px} .sa .sock svg{width:58px; height:58px} .sa .sock .h{font-size:12px}
   .sa .socks{gap:9px}
-  .sa .tray{margin-top:14px; padding:20px} .sa .mydice{gap:18px; min-height:84px} .sa .dbtn svg{width:72px; height:72px}
+  .sa .tray{margin-top:14px; padding:16px} .sa .mydice{gap:22px; min-height:88px} .sa .dbtn svg{width:84px; height:84px}
   .sa .hdr{margin:16px 2px}
 }`;
-function ensureStyle() { if (!document.getElementById('sa-css2')) { const s2 = document.createElement('style'); s2.id = 'sa-css2'; s2.textContent = DESK; document.head.appendChild(s2); } if (!document.getElementById('sa-css')) { const s = document.createElement('style'); s.id = 'sa-css'; s.textContent = CSS; document.head.appendChild(s); } }
+function ensureStyle() {
+  for (const [id, txt] of [['sa-css', CSS], ['sa-css2', DESK], ['sa-css3', BOARD]]) if (!document.getElementById(id)) { const el = document.createElement('style'); el.id = id; el.textContent = txt; document.head.appendChild(el); }
+}
 
 function attitude(tilt, lim) {
   const ang = (tilt / lim) * 50;

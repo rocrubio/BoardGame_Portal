@@ -1,6 +1,6 @@
 // HIDDEN RANKS — original 2-player hidden-information battle game.
 // Secretly deploy your army; ranks are revealed only in combat. Capture the enemy Banner.
-import { esc, delegate, status, flash } from '../ui.js?v=5';
+import { esc, delegate, status, flash } from '../ui.js?v=6';
 
 export const meta = {
   id: 'ranks', name: 'Hidden Ranks', color: '#e0a93b',
@@ -146,6 +146,23 @@ const CSS = `
 .clash .pcb{width:64px; height:64px; border-radius:12px; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:28px; color:#fff; font-weight:800; position:relative}
 .clash .pcb small{font-size:13px} .clash .pcb.dead{filter:grayscale(1) brightness(.6)} .clash .pcb.dead::after{content:'✕'; position:absolute; font-size:48px; color:#ff5d5d}
 `;
+const BOARD = `
+.hr .board{padding:14px; border-radius:18px;
+  background:var(--noise), repeating-linear-gradient(90deg,#8a5a32 0 6px,#96653a 6px 15px,#7e5029 15px 18px,#9b6a3f 18px 33px);
+  box-shadow:inset 0 0 0 2px #c08a55, inset 0 2px 0 #e0ae7a, inset 0 -3px 0 #5a3518, 0 5px 0 #4a2b12, 0 12px 0 #2c190a, 0 50px 90px #000d}
+.hr .grid{padding:6px; border-radius:8px; background:#2c4419; box-shadow:inset 0 0 0 2px #1d2e10, inset 0 4px 14px #000a}
+.hr .sq{background:var(--noise), #6e9446; border-radius:3px; box-shadow:inset 0 0 0 1px #ffffff10}
+.hr .sq:nth-child(odd){background:var(--noise), #688d42}
+.hr .sq.zn{background:var(--noise), #81a65a}
+.hr .sq.lake{background:radial-gradient(circle at 30% 25%,#ffffff55 0 6%,#0000 7%), radial-gradient(circle at 70% 75%,#ffffff22 0 10%,#0000 11%), linear-gradient(160deg,#5fb0e3,#245f8e); box-shadow:inset 0 3px 8px #0007; border-radius:6px}
+.hr .pc{border-radius:7px; background-image:linear-gradient(160deg,#ffffff55 0%,#ffffff10 35%,#0000 55%,#00000040 100%) !important;
+  box-shadow:inset 0 1px 0 #ffffff80, inset 0 -2px 0 #0003, 0 4px 0 var(--d), 0 6px 0 #0005, 0 9px 10px #0008}
+.hr .pc .ic{filter:drop-shadow(0 1px 0 #0006)} .hr .pc .rk{text-shadow:0 1px 0 #0008}
+.hr .pc.back .emb{border:2px solid #ffffff60; box-shadow:inset 0 0 0 4px #ffffff18}
+.hr .side{background:var(--noise), linear-gradient(#2a1d12,#1c130b); border:1px solid #000; box-shadow:inset 0 0 0 1px #c08a5540, 0 10px 24px #0008}
+.hr .legend{padding:12px; border-radius:14px; background:#00000040}
+.hr .mini{box-shadow:inset 0 1px 0 #ffffff50, 0 2px 0 #0006}
+`;
 const DESK = `
 .hr .hr-grid{display:flex; flex-direction:column}
 .hr .hr-s{display:contents} .hr .hr-top{order:0} .hr .hr-b{order:1} .hr .hr-bot{order:2}
@@ -154,14 +171,16 @@ const DESK = `
 .hr .sq.mv{cursor:pointer} .hr .sq.mv:hover .pc{transform:translateY(-5px)} .hr .sq.tg{cursor:pointer}
 .hr .lb{display:flex; align-items:center; gap:8px; margin-top:6px}
 @media (min-width:900px){
-  .hr .hr-grid{display:grid; grid-template-columns:minmax(0,auto) 340px; grid-template-areas:"b s" "b bot"; grid-template-rows:auto 1fr; gap:0 22px; justify-content:center; align-items:start}
-  .hr .hr-s{display:block; grid-area:s} .hr .hr-bot{grid-area:bot} .hr .hr-b{grid-area:b; width:min(calc(100vw - 440px), calc(100dvh - 190px), 860px)}
-  .hr .board{margin-top:0; padding:12px; border-radius:22px} .hr .grid{gap:4px} .hr .sq{border-radius:7px}
+  .hr .hr-grid{display:grid; grid-template-columns:minmax(0,auto) 320px; grid-template-areas:"b s" "b bot"; grid-template-rows:auto 1fr; gap:0 22px; justify-content:center; align-items:start}
+  .hr .hr-s{display:block; grid-area:s} .hr .hr-bot{grid-area:bot} .hr .hr-b{grid-area:b; width:min(calc(100vw - 420px), calc(100dvh - 120px), 980px)}
+  .hr .board{margin-top:0; padding:20px; border-radius:22px} .hr .grid{gap:4px} .hr .sq{border-radius:7px}
   .hr .pc{border-radius:9px}
   .hr .legend{grid-template-columns:1fr 1fr}
   .hr .mini{width:30px; height:30px; font-size:16px}
 }`;
-function ensureStyle() { if (!document.getElementById('hr-css2')) { const s2 = document.createElement('style'); s2.id = 'hr-css2'; s2.textContent = DESK; document.head.appendChild(s2); } if (!document.getElementById('hr-css')) { const s = document.createElement('style'); s.id = 'hr-css'; s.textContent = CSS; document.head.appendChild(s); } }
+function ensureStyle() {
+  for (const [id, txt] of [['hr-css', CSS], ['hr-css2', DESK], ['hr-css3', BOARD]]) if (!document.getElementById(id)) { const el = document.createElement('style'); el.id = id; el.textContent = txt; document.head.appendChild(el); }
+}
 const piece = (p, { big = false } = {}) => {
   const t = TEAM[p.o];
   if (p.k == null) return `<span class="pc back" style="background:${t.c}; --d:${t.d}"><span class="emb"></span></span>`;

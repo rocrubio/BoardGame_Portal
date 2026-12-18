@@ -1,6 +1,6 @@
 // TWIN CROWNS — original 2-player card-drafting civilization duel.
 // Take cards from a shared layout over 3 ages. Win by military, by science, or on points.
-import { esc, delegate, openSheet, closeSheet, status, flash, isDesk } from '../ui.js?v=5';
+import { esc, delegate, openSheet, closeSheet, status, flash, isDesk } from '../ui.js?v=6';
 
 export const meta = {
   id: 'crowns', name: 'Twin Crowns', color: '#b07cff',
@@ -447,6 +447,25 @@ const CSS = `
 .tc .sc td,.tc .sc th{padding:6px; border-bottom:1px solid #ffffff14; text-align:center} .tc .sc td:first-child{text-align:left}
 .tc .tr-row{display:flex; justify-content:center; gap:10px; font-size:12px; color:var(--mut); margin-top:6px; flex-wrap:wrap}
 `;
+const BOARD = `
+.tc .opp,.tc .mine{padding:14px; border-radius:16px; border:1px solid #000;
+  background:var(--noise), linear-gradient(170deg,#3d2c1c,#24180e);
+  box-shadow:inset 0 0 0 2px #7a5a34, inset 0 0 0 6px #24180e, inset 0 0 0 7px #d8b45a50, 0 12px 26px #000a}
+.tc .mine{box-shadow:inset 0 0 0 2px #b08646, inset 0 0 0 6px #24180e, inset 0 0 0 7px #ffd16680, 0 12px 26px #000a}
+.tc .res span{background:#0007; box-shadow:inset 0 1px 0 #ffffff14}
+.tc .stk{box-shadow:inset 0 1px 0 #ffffff50, 0 2px 0 #0008}
+.tc .coins{background:#0005; padding:3px 10px; border-radius:99px}
+.tc .cardf{border:0; box-shadow:inset 0 0 0 2px #ffffff38, inset 0 0 0 3px #0003, 0 3px 0 #0006, 0 7px 12px #000a;
+  background:var(--noise), linear-gradient(180deg,color-mix(in srgb,var(--cc) 92%,#fff) 0%,var(--cc) 35%,color-mix(in srgb,var(--cc) 55%,#000) 100%)}
+.tc .back{border:0; background:radial-gradient(circle at 50% 50%,#d8b45a 0 9px,#0000 10px), radial-gradient(circle at 50% 50%,#0000 0 15px,#d8b45a88 16px 17px,#0000 18px), repeating-linear-gradient(45deg,#3b2a52 0 5px,#2e2042 5px 10px);
+  box-shadow:inset 0 0 0 3px #1d1430, inset 0 0 0 4px #d8b45a66, 0 3px 0 #0006, 0 7px 12px #000a; color:transparent}
+.tc .monf{box-shadow:inset 0 0 0 1px #ffffff20, 0 3px 0 #0007, 0 6px 10px #0008}
+.tc .disc{box-shadow:inset 0 2px 0 #ffffff50, 0 3px 0 #0f4a2c, 0 7px 12px #000a}
+.tc .track{padding:5px; border-radius:10px; background:var(--noise), linear-gradient(#6b4423,#4a2d15); box-shadow:inset 0 1px 0 #ffffff30, 0 3px 0 #2a190a, 0 8px 16px #0008}
+.tc .track i{border-radius:3px; box-shadow:inset 0 2px 3px #0008}
+.tc .tc-insp{background:var(--noise), linear-gradient(#1a2a24,#101b17) !important; border:1px solid #000 !important; box-shadow:inset 0 0 0 1px #ffffff14, 0 14px 30px #000a}
+.tc .tr-row span{background:#0004; padding:2px 8px; border-radius:99px}
+`;
 const DESK = `
 .tc .tc-grid{display:flex; flex-direction:column}
 .tc .tc-opp{order:0} .tc .tc-mid{order:1} .tc .tc-me{order:2}
@@ -460,7 +479,7 @@ const DESK = `
 .tc .bigmon .monf{width:100%; padding:14px} .tc .bigmon .meff{font-size:26px} .tc .bigmon .nm{font-size:15px} .tc .bigmon .cc{width:22px; height:22px; font-size:13px}
 @media (min-width:900px){
   .tc .tc-head{max-width:900px; margin:0 auto 14px}
-  .tc .tc-grid{display:grid; grid-template-columns:300px minmax(0,1fr) 320px; grid-template-areas:"opp mid insp" "me mid insp"; grid-template-rows:auto 1fr; gap:14px 20px; align-items:start}
+  .tc .tc-grid{display:grid; grid-template-columns:290px minmax(0,1fr) 330px; grid-template-areas:"opp mid insp" "me mid insp"; grid-template-rows:auto 1fr; gap:14px 20px; align-items:start}
   .tc .tc-opp{grid-area:opp} .tc .tc-me{grid-area:me} .tc .tc-mid{grid-area:mid} .tc .tc-insp{grid-area:insp; position:sticky; top:84px; padding:16px; border-radius:18px; background:#ffffff08; border:1px solid #ffffff14; min-height:300px}
   .tc .opp,.tc .mine{margin-top:0}
   .tc .mons{flex-wrap:wrap; overflow:visible} .tc .mons>div{flex:1 1 120px} .tc .mons .monf{width:100%}
@@ -470,7 +489,9 @@ const DESK = `
   .tc .tr-row{font-size:13px}
   .tc .cardf.big{width:180px; height:252px}
 }`;
-function ensureStyle() { if (!document.getElementById('tc-css2')) { const s2 = document.createElement('style'); s2.id = 'tc-css2'; s2.textContent = DESK; document.head.appendChild(s2); } if (!document.getElementById('tc-css')) { const s = document.createElement('style'); s.id = 'tc-css'; s.textContent = CSS; document.head.appendChild(s); } }
+function ensureStyle() {
+  for (const [id, txt] of [['tc-css', CSS], ['tc-css2', DESK], ['tc-css3', BOARD]]) if (!document.getElementById(id)) { const el = document.createElement('style'); el.id = id; el.textContent = txt; document.head.appendChild(el); }
+}
 
 function board(v, s, name, me) {
   const P = v.pl[s], fx = fixedProd(P), ch = choices(P);
@@ -568,7 +589,7 @@ export function render(root, v, ctx) {
   // fit the card pyramid to its column
   const stage = root.querySelector('.stage'), pyr = root.querySelector('.pyr');
   if (stage && pyr) {
-    const sc = Math.min(isDesk() ? 1.8 : 1.25, (stage.clientWidth - 8) / +pyr.dataset.pw);
+    const sc = Math.min(isDesk() ? 2.2 : 1.25, (stage.clientWidth - 8) / +pyr.dataset.pw);
     pyr.style.transform = `scale(${sc})`; stage.style.height = (+pyr.dataset.ph * sc + 8) + 'px';
   }
 
