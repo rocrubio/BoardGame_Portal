@@ -1,6 +1,6 @@
 // HIDDEN RANKS — original 2-player hidden-information battle game.
 // Secretly deploy your army; ranks are revealed only in combat. Capture the enemy Banner.
-import { esc, delegate, status, flash } from '../ui.js?v=3';
+import { esc, delegate, status, flash } from '../ui.js?v=4';
 
 export const meta = {
   id: 'ranks', name: 'Hidden Ranks', color: '#e0a93b',

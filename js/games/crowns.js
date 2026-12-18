@@ -1,6 +1,6 @@
 // TWIN CROWNS — original 2-player card-drafting civilization duel.
 // Take cards from a shared layout over 3 ages. Win by military, by science, or on points.
-import { esc, delegate, openSheet, closeSheet, status, flash } from '../ui.js?v=3';
+import { esc, delegate, openSheet, closeSheet, status, flash } from '../ui.js?v=4';
 
 export const meta = {
   id: 'crowns', name: 'Twin Crowns', color: '#b07cff',

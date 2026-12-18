@@ -1,8 +1,8 @@
-import { Host, Guest, newCode } from './net.js?v=3';
-import * as sky from './games/sky.js?v=3';
-import * as ranks from './games/ranks.js?v=3';
-import * as crowns from './games/crowns.js?v=3';
-import { esc, toast, openSheet, closeSheet } from './ui.js?v=3';
+import { Host, Guest, newCode } from './net.js?v=4';
+import * as sky from './games/sky.js?v=4';
+import * as ranks from './games/ranks.js?v=4';
+import * as crowns from './games/crowns.js?v=4';
+import { esc, toast, openSheet, closeSheet } from './ui.js?v=4';
 
 const GAMES = { [sky.meta.id]: sky, [ranks.meta.id]: ranks, [crowns.meta.id]: crowns };
 const app = document.getElementById('app');
@@ -134,10 +134,15 @@ function hostSession(code, gid) {
   };
   const host = new Host(code, {
     onStatus: s => setDot(s === 'online' ? (online ? 'on' : 'wait') : 'off'),
-    onGuest: (on, name, again) => {
+    onGuest: (on, name) => {
       online = on; setDot(on ? 'on' : 'wait');
-      if (on && name) names[1] = name;
-      if (!again) toast(on ? `${names[1]} joined` : `${names[1]} disconnected`);
+      if (name) names[1] = name;
+      toast(on ? `${names[1]} is here` : `${names[1]} lost connection`);
+      push();
+    },
+    onHello: (name, changed) => {
+      names[1] = name;
+      if (changed) toast(`${name} joined`);
       push();
     },
     onMessage: m => {

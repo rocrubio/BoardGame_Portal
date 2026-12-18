@@ -1,7 +1,7 @@
 // SILENT APPROACH — original co-operative dice-placement game for 2.
 // Both crew roll 4 secret dice per round and, without talking, take turns placing
 // them on a shared control panel to bring the craft in safely over 7 rounds.
-import { esc, delegate, dieSVG, status, flash } from '../ui.js?v=3';
+import { esc, delegate, dieSVG, status, flash } from '../ui.js?v=4';
 
 export const meta = {
   id: 'sky', name: 'Silent Approach', color: '#3aa0ff',
