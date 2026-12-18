@@ -1,9 +1,13 @@
 // SILENT APPROACH — original co-operative dice-placement game for 2.
 // Both crew roll 4 secret dice per round and, without talking, take turns placing
 // them on a shared control panel to bring the craft in safely over 7 rounds.
-import { esc, delegate, rulesBox } from '../ui.js';
+import { esc, delegate, dieSVG, status, flash } from '../ui.js?v=3';
 
-export const meta = { id: 'sky', name: 'Silent Approach', icon: '✈', blurb: 'Co-op · secret dice · no talking while placing. Bring the craft in together.' };
+export const meta = {
+  id: 'sky', name: 'Silent Approach', color: '#3aa0ff',
+  blurb: 'Co-op · secret dice · no talking. Land it together.',
+  art: `<svg viewBox="0 0 80 80"><defs><linearGradient id="sa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d5fa8"/><stop offset="1" stop-color="#0b2240"/></linearGradient></defs><rect width="80" height="80" fill="url(#sa)"/><path d="M8 18 Q40 30 70 64" stroke="#9fd0ff" stroke-width="2" stroke-dasharray="3 4" fill="none"/><rect x="50" y="62" width="26" height="6" rx="2" fill="#e8eef6" opacity=".9"/><path d="M28 28 l10 3 -2 -7 3 1 3 8 8 2 -1 3 -7 -1 -2 7 -3 -1 1 -7 -10 -2z" fill="#fff"/></svg>`,
+};
 
 export const ROUNDS = 7, LAST = 6, BASE_LOW = 5, BASE_HIGH = 8;
 export const LEVELS = {
@@ -200,156 +204,221 @@ export function view(st, seat) {
 }
 export const chatLock = st => (st.phase === 'place' ? 'Silence until the round ends' : null);
 
+
 /* ---------------- Theme (per-device setting) ---------------- */
+const CRAFT_AIR = `<path d="M2 13 L9 12 L14 3 L17 3 L15 12 L21 12 L23 9 L25 9 L24 13 L25 17 L23 17 L21 14 L15 14 L17 23 L14 23 L9 14 L2 13Z" fill="currentColor"/>`;
+const CRAFT_SPACE = `<path d="M3 13 L10 9 L18 9 L25 13 L18 17 L10 17Z M10 9 L6 4 L12 9 M10 17 L6 22 L12 17" fill="currentColor"/><circle cx="18" cy="13" r="2" fill="#0a1018"/>`;
 const THEMES = {
   air: {
-    C: 'Captain', F: 'First Officer', balance: 'Balance', thrust: 'Thrust', gear: 'Landing gear', flaps: 'Flaps',
-    brakes: 'Brakes', radio: 'Radio', focus: 'Focus', traffic: 'traffic', track: 'Approach', goal: 'Runway', icon: '✈', tr: '●',
+    C: 'Captain', F: 'First Officer', balance: 'Balance', thrust: 'Thrust', gear: 'Gear', flaps: 'Flaps',
+    brakes: 'Brakes', radio: 'Radio', focus: 'Focus', traffic: 'traffic', goal: 'Runway', craft: CRAFT_AIR, toggle: '🚀',
   },
   space: {
-    C: 'Commander', F: 'Engineer', balance: 'Attitude', thrust: 'Thrusters', gear: 'Docking clamps', flaps: 'Heat shields',
-    brakes: 'Retro burn', radio: 'Debris laser', focus: 'Focus', traffic: 'debris', track: 'Approach', goal: 'Dock', icon: '▲', tr: '◆',
+    C: 'Commander', F: 'Engineer', balance: 'Attitude', thrust: 'Thrusters', gear: 'Clamps', flaps: 'Shields',
+    brakes: 'Retro', radio: 'Laser', focus: 'Focus', traffic: 'debris', goal: 'Dock', craft: CRAFT_SPACE, toggle: '✈️',
   },
 };
 const theme = () => THEMES[localStorage.getItem('bgp-sky-theme') || 'air'];
 const tx = (T, s) => String(s).replace(/\{(\w+)\}/g, (_, k) => T[k] ?? k);
+const RC = { C: '#4ea3ff', F: '#ff8a4c' };
+const ICON = { balance: '⚖️', thrust: '⚡', gear: '⚙️', flaps: '🪽', brakes: '🛑', radio: '📡', focus: '✨' };
 
 /* ---------------- Render ---------------- */
-const ui = { die: null, shift: 0 };
+const ui = { die: null, shift: 0, lastEnd: null };
+const CSS = `
+.sa .hdr{display:flex; align-items:center; gap:10px; margin:12px 2px}
+.sa .rounds{display:flex; gap:5px} .sa .rounds i{width:10px; height:10px; border-radius:50%; background:#24364c} .sa .rounds i.done{background:#4ea3ff80} .sa .rounds i.now{background:#fff; box-shadow:0 0 8px #9fd0ff}
+.sa .lvl{font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.1em; color:#9fd0ff}
+.sa .rolechip{margin-left:auto; font-size:12px; font-weight:700; padding:4px 10px; border-radius:99px; color:#0a1018}
+.sa .strip{display:grid; grid-template-columns:repeat(7,1fr); gap:5px; padding:10px; border-radius:18px; background:linear-gradient(#0f2238,#0a1626); border:1px solid #1d3550}
+.sa .cell{position:relative; height:66px; border-radius:10px; background:#12273f; border:1px solid #1e3a5a; display:flex; flex-direction:column; align-items:center; justify-content:space-between; padding:4px 0}
+.sa .cell.goal{background:repeating-linear-gradient(90deg,#d9e3ef 0 4px,#9aa9ba 4px 8px); border-color:#d9e3ef}
+.sa .cell.goal.space{background:radial-gradient(circle,#2d4a6b 0 35%,#12273f 36%); border-color:#7fb6ee}
+.sa .cell .n{font-size:9px; color:#6f8aa8; font-weight:700}
+.sa .cell.goal .n{color:#0a1018}
+.sa .cell .tr{display:flex; flex-wrap:wrap; justify-content:center; gap:1px; color:#ff6b6b}
+.sa .cell .cr{color:#fff; filter:drop-shadow(0 0 6px #6fc0ff)}
+.sa .cell.here{border-color:#9fd0ff; box-shadow:inset 0 0 12px #3a7cc0}
+.sa .inst{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:10px}
+.sa .gauge{border-radius:18px; background:#0c1a2b; border:1px solid #1d3550; padding:8px 8px 6px; text-align:center}
+.sa .gauge svg{width:100%; height:auto; display:block}
+.sa .gauge .cap{font-size:11px; color:#8fb0d3; font-weight:600; margin-top:2px}
+.sa .panel{margin-top:10px; padding:12px; border-radius:20px; background:linear-gradient(160deg,#1b2636,#121a26); border:1px solid #2a3a50; box-shadow:inset 0 1px 0 #ffffff10; display:grid; grid-template-columns:1fr 1fr; gap:12px 10px}
+.sa .grp .gl{font-size:11px; color:#8fa3bd; font-weight:700; margin-bottom:5px; display:flex; gap:4px; align-items:center; text-transform:uppercase; letter-spacing:.06em}
+.sa .grp .gl b{margin-left:auto; color:#cfe3ff; letter-spacing:0}
+.sa .socks{display:flex; gap:6px; flex-wrap:wrap}
+.sa .sock{width:42px; height:42px; padding:0; border-radius:11px; background:#0b121c; border:2px solid #263447; display:grid; place-items:center; position:relative}
+.sa .sock .h{font-size:10px; font-weight:700; color:#56677d}
+.sa .sock.oC{border-color:#4ea3ff55} .sa .sock.oF{border-color:#ff8a4c55} .sa .sock.oS{border-color:#c9a2ff55}
+.sa .sock.can{border-color:#fff; box-shadow:0 0 0 3px #ffffff30, 0 0 14px #9fd0ff; animation:glow 1s infinite alternate}
+@keyframes glow{to{box-shadow:0 0 0 3px #ffffff10, 0 0 4px #9fd0ff}}
+.sa .sock:disabled{opacity:1}
+.sa .sock .lt{position:absolute; top:-4px; right:-4px; width:9px; height:9px; border-radius:50%; background:#38d39f; box-shadow:0 0 6px #38d39f}
+.sa .wide{grid-column:1/-1}
+.sa .tray{margin-top:12px; padding:14px 10px; border-radius:20px; background:#0c1520; border:1px solid #1d2d40; display:flex; flex-direction:column; align-items:center; gap:10px}
+.sa .mydice{display:flex; gap:12px; justify-content:center; min-height:62px; align-items:center}
+.sa .dbtn{padding:0; border:0; background:none; border-radius:14px; transition:transform .15s}
+.sa .dbtn.sel{transform:translateY(-8px) scale(1.08); filter:drop-shadow(0 6px 10px #0009)}
+.sa .dbtn:disabled{opacity:.55}
+.sa .partner{display:flex; gap:5px; align-items:center; font-size:12px; color:#8fa3bd}
+.sa .focusrow{display:flex; gap:10px; align-items:center}
+.sa .round{width:40px; height:40px; border-radius:50%; padding:0; font-size:20px; font-weight:700}
+.sa .last{font-size:12px; color:#8fa3bd; text-align:center; margin-top:8px; min-height:16px}
+.sa .cfg{margin-top:12px; padding:14px; border-radius:20px; background:#0c1520; border:1px solid #1d2d40}
+.sa .seg{display:flex; background:#0a1119; border-radius:12px; padding:4px; gap:4px} .sa .seg button{flex:1; border:0; background:none; padding:10px 4px; border-radius:9px; font-weight:600}
+.sa .seg button.on{background:#fff; color:#0a1018}
+.sa .tok{display:inline-block; width:12px; height:12px; border-radius:3px; transform:rotate(45deg); background:#24364c; margin:0 3px}
+.sa .tok.on{background:#c9a2ff; box-shadow:0 0 8px #c9a2ff}
+`;
+function ensureStyle() { if (!document.getElementById('sa-css')) { const s = document.createElement('style'); s.id = 'sa-css'; s.textContent = CSS; document.head.appendChild(s); } }
+
+function attitude(tilt, lim) {
+  const ang = (tilt / lim) * 50;
+  const ticks = [-lim, lim].map(t => { const a = (t / lim) * 50 * Math.PI / 180; return `<line x1="${60 + Math.sin(a) * 46}" y1="${60 - Math.cos(a) * 46}" x2="${60 + Math.sin(a) * 56}" y2="${60 - Math.cos(a) * 56}" stroke="#ff5d5d" stroke-width="4" stroke-linecap="round"/>`; }).join('');
+  const marks = Array.from({ length: lim * 2 - 1 }, (_, k) => k - lim + 1).map(t => { const a = (t / lim) * 50 * Math.PI / 180; return `<circle cx="${60 + Math.sin(a) * 51}" cy="${60 - Math.cos(a) * 51}" r="2" fill="#8fb0d3"/>`; }).join('');
+  return `<svg viewBox="0 0 120 92"><defs><clipPath id="ac"><circle cx="60" cy="60" r="40"/></clipPath></defs>
+    <g clip-path="url(#ac)"><g transform="rotate(${ang} 60 60)"><rect x="0" y="-20" width="120" height="80" fill="#2d6fb8"/><rect x="0" y="60" width="120" height="80" fill="#7a5230"/><line x1="0" y1="60" x2="120" y2="60" stroke="#fff" stroke-width="2"/></g></g>
+    <circle cx="60" cy="60" r="40" fill="none" stroke="#2a3f58" stroke-width="3"/>
+    <path d="M38 62 h14 l8 6 8 -6 h14" stroke="#ffd24a" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    ${ticks}${marks}
+    <text x="60" y="14" text-anchor="middle" font-size="13" font-weight="700" fill="${Math.abs(tilt) >= lim - 1 && tilt ? '#ff5d5d' : '#fff'}">${tilt > 0 ? '+' : ''}${tilt}</text></svg>`;
+}
+function speedo(v, final) {
+  const min = 2, max = 12, A = s => Math.PI * (1 - (s - min) / (max - min));
+  const pt = (s, r) => [60 + Math.cos(A(s)) * r, 62 - Math.sin(A(s)) * r];
+  const arc = (a, b, col) => { const [x1, y1] = pt(a, 44), [x2, y2] = pt(b, 44); return `<path d="M${x1} ${y1} A44 44 0 0 1 ${x2} ${y2}" stroke="${col}" stroke-width="10" fill="none"/>`; };
+  let zones, cap;
+  if (final) { const bp = brakePower(v); zones = arc(min, Math.min(bp + .5, max), '#38d39f') + (bp < max ? arc(bp + .5, max, '#ff5d5d') : ''); cap = `Stop ≤ ${bp}`; }
+  else { const d = drag(v); zones = arc(min, d.low - .5, '#3b4a5e') + arc(d.low - .5, Math.min(d.high + .5, max), '#38d39f') + (d.high < max ? arc(d.high + .5, max, '#ffb648') : ''); cap = `<span style="color:#9aa">◼0</span> <span style="color:#38d39f">◼+1 ${d.low}–${d.high}</span> <span style="color:#ffb648">◼+2</span>`; }
+  const s = v.placed.thrC && v.placed.thrF ? v.placed.thrC.v + v.placed.thrF.v : v.lastThrust?.sum;
+  const needle = s ? (() => { const [x, y] = pt(Math.min(max, Math.max(min, s)), 36); return `<line x1="60" y1="62" x2="${x}" y2="${y}" stroke="#fff" stroke-width="3" stroke-linecap="round"/><circle cx="60" cy="62" r="5" fill="#fff"/>`; })() : '<circle cx="60" cy="62" r="5" fill="#56677d"/>';
+  return { svg: `<svg viewBox="0 0 120 92">${zones}${needle}<text x="60" y="86" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">${s ?? '–'}</text></svg>`, cap };
+}
 
 export function render(root, v, ctx) {
+  ensureStyle();
   const T = theme();
-  const me = v.myRole, partner = me === 'C' ? 'F' : 'C';
+  const me = v.myRole;
   const pname = ctx.names[1 - ctx.seat];
   const myTurn = v.phase === 'place' && v.turn === ctx.seat;
   if (!myTurn) { ui.die = null; ui.shift = 0; }
   if (ui.die != null && ui.die >= v.myDice.length) ui.die = null;
-  const d = drag(v), bp = brakePower(v), c = counts(v), lim = LEVELS[v.level].tilt;
-  const curVal = ui.die != null ? v.myDice[ui.die] + ui.shift : null;
+  const c = counts(v), lim = LEVELS[v.level].tilt, final = v.round === ROUNDS;
   const legalSlots = new Set(ui.die != null ? v.legal.filter(m => m.die === ui.die && m.shift === ui.shift).map(m => m.slot) : []);
+  const roleOf = seat => v.roles[seat];
 
-  const slotBtn = (id, extra = '') => {
+  const sock = id => {
     const s = SLOT[id];
     const val = s.persist ? v.deployed[id] : v.placed[id]?.v;
-    const who = s.persist ? null : v.placed[id]?.seat;
-    const mine = s.owner === 'S' || s.owner === me;
-    const hint = s.vals ? s.vals.length > 2 ? `${s.vals[0]}+` : s.vals.join('/') : '';
+    const by = s.persist ? (val != null ? s.owner : null) : v.placed[id] ? roleOf(v.placed[id].seat) : null;
+    const hint = s.vals ? (s.vals.length > 2 ? `${s.vals[0]}+` : s.vals.join('·')) : '';
     const can = legalSlots.has(id);
-    return `<button class="slot ${val != null ? 'full' : ''} ${can ? 'can' : ''} ${mine ? '' : 'theirs'}" data-a="slot" data-id="${id}" ${can ? '' : 'disabled'} ${extra}>
-      <span class="sv ${who != null ? 'seat' + who : ''}">${val ?? (hint || '·')}</span></button>`;
+    const inner = val != null ? dieSVG(val, { size: 34, fill: RC[by] || '#ddd', pip: '#0a1018' }) : `<span class="h">${hint}</span>`;
+    return `<button class="sock o${s.owner} ${can ? 'can' : ''}" data-a="slot" data-id="${id}" ${can ? '' : 'disabled'}>${inner}${s.persist && val != null ? '<span class="lt"></span>' : ''}</button>`;
   };
-  const group = (title, ids, sub = '') => `<div class="sg"><div class="sgt">${title}${sub ? ` <span class="mut">${sub}</span>` : ''}</div><div class="row">${ids.map(i => slotBtn(i)).join('')}</div></div>`;
+  const grp = (kind, ids, extra = '', wide = false) => `<div class="grp ${wide ? 'wide' : ''}"><div class="gl">${ICON[kind]} ${T[kind]}<b>${extra}</b></div><div class="socks">${ids.map(sock).join('')}</div></div>`;
 
-  // Approach track
-  const track = Array.from({ length: LAST + 1 }, (_, i) => `
-    <div class="tc ${i === v.pos ? 'here' : ''} ${i === LAST ? 'goal' : ''}">
-      <div class="tt">${i === LAST ? T.goal : i}</div>
-      <div class="tr">${T.tr.repeat(v.traffic[i])}</div>
-      <div class="tp">${i === v.pos ? T.icon : ''}</div>
-    </div>`).join('');
-  const tiltCells = Array.from({ length: lim * 2 + 1 }, (_, k) => k - lim).map(t => `<span class="tl ${t === v.tilt ? 'on' : ''} ${Math.abs(t) === lim ? 'edge' : ''}">${t === 0 ? '0' : ''}</span>`).join('');
+  // approach strip
+  const cells = Array.from({ length: LAST + 1 }, (_, i) => {
+    const goal = i === LAST;
+    const tr = Array.from({ length: v.traffic[i] }, () => `<svg width="14" height="14" viewBox="0 0 26 26" style="transform:rotate(180deg)">${T.craft}</svg>`).join('');
+    return `<div class="cell ${goal ? 'goal' : ''} ${goal && T === THEMES.space ? 'space' : ''} ${i === v.pos ? 'here' : ''}">
+      <span class="n">${goal ? T.goal.toUpperCase() : i}</span><span class="tr">${tr}</span>
+      <span class="cr">${i === v.pos ? `<svg width="26" height="26" viewBox="0 0 26 26">${T.craft}</svg>` : ''}</span></div>`;
+  }).join('');
+  const sp = speedo(v, final);
 
-  let status = '';
-  if (v.phase === 'config') status = ctx.seat === 0 ? 'Choose a level and roles, then start.' : 'Waiting for the host to start…';
-  else if (v.phase === 'brief') status = v.ready[ctx.seat] ? `Waiting for ${esc(pname)}…` : `Round ${v.round} briefing. You can talk now. Tap “Ready” to roll.`;
-  else if (v.phase === 'place') status = myTurn ? 'Your turn. Pick a die, then a control.' : `${esc(pname)} is placing…`;
-  else status = (v.result === 'landed' ? '✔ ' : '✖ ') + esc(tx(T, v.reason));
-  const bcls = v.phase === 'end' ? (v.result === 'landed' ? 'win' : 'lose') : myTurn ? 'turn' : '';
+  // status
+  let st, cls = '';
+  if (v.phase === 'config') st = ctx.seat === 0 ? 'Pick a level & roles, then take off' : 'Waiting for the host to take off…';
+  else if (v.phase === 'brief') { st = v.ready[ctx.seat] ? `Waiting for ${esc(pname)}…` : `Round ${v.round} briefing: talk now, then roll`; cls = v.ready[ctx.seat] ? '' : 'turn'; }
+  else if (v.phase === 'place') { st = myTurn ? (ui.die == null ? 'Your turn: pick a die' : 'Now tap a glowing socket') : `🤫 ${esc(pname)} is placing…`; cls = myTurn ? 'turn' : ''; }
+  else { st = (v.result === 'landed' ? '🎉 ' : '💥 ') + esc(tx(T, v.reason)); cls = v.result === 'landed' ? 'win' : 'lose'; }
 
-  root.innerHTML = `
-  <style>
-    .sk-h{display:flex; justify-content:space-between; align-items:center; margin:8px 0}
-    .trk{display:grid; grid-template-columns:repeat(${LAST + 1},1fr); gap:4px}
-    .tc{border:1px solid var(--line); border-radius:8px; text-align:center; padding:4px 0; min-height:58px; background:var(--card)}
-    .tc.here{border-color:var(--fg)} .tc.goal{background:transparent; border-style:dashed}
-    .tt{font-size:10px; color:var(--mut)} .tr{color:var(--bad); font-size:12px; min-height:16px; letter-spacing:-1px} .tp{font-size:16px; min-height:20px}
-    .gauges{display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-top:8px}
-    .g{border:1px solid var(--line); border-radius:8px; padding:8px; background:var(--card); font-size:13px}
-    .tilt{display:flex; gap:2px; margin-top:4px} .tl{flex:1; height:16px; border-radius:3px; background:var(--line); font-size:9px; text-align:center; color:var(--mut)}
-    .tl.edge{background:color-mix(in srgb,var(--bad) 30%,transparent)} .tl.on{background:var(--fg); color:var(--bg)}
-    .panel{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px}
-    .sg{border:1px solid var(--line); border-radius:8px; padding:8px; background:var(--card)}
-    .sgt{font-size:12px; margin-bottom:6px}
-    .slot{width:38px; height:38px; padding:0; border-radius:8px; display:grid; place-items:center}
-    .slot .sv{font-weight:600; font-size:15px} .slot:not(.full) .sv{color:var(--mut); font-weight:400; font-size:11px}
-    .slot.full{background:var(--bg)} .slot.theirs{border-style:dashed}
-    .slot.can{border:2px solid var(--fg); opacity:1} .slot:disabled{opacity:1}
-    .dice{display:flex; gap:8px; justify-content:center; margin:12px 0}
-    .die{width:50px; height:50px; font-size:22px; font-weight:600; border-radius:10px; padding:0}
-    .die.sel{background:var(--fg); color:var(--bg)}
-    .log{font-size:12px; color:var(--mut); margin-top:10px; max-height:110px; overflow:auto}
-    .wide{grid-column:1/-1}
-  </style>
-  <div class="banner ${bcls}">${status}</div>
-  <div class="sk-h">
-    <div><b>Round ${Math.min(v.round, ROUNDS)}/${ROUNDS}</b> <span class="mut sm-t">${LEVELS[v.level].name}${v.round === ROUNDS ? ' · final round' : ''}</span></div>
-    <div class="row sm-t">You: <b class="seat${ctx.seat}">${T[me]}</b></div>
+  // end flash (once per result)
+  const endKey = v.phase === 'end' ? `${v.result}-${v.round}-${v.reason}` : null;
+  if (endKey && ui.lastEnd !== endKey) { ui.lastEnd = endKey; flash(`<div style="font-size:54px">${v.result === 'landed' ? '🛬' : '💥'}</div><h2>${v.result === 'landed' ? (T === THEMES.space ? 'Docked!' : 'Landed!') : 'Crash'}</h2><div class="mut">${esc(tx(T, v.reason))}</div>`, 3500); }
+  if (!endKey) ui.lastEnd = null;
+
+  const curVal = ui.die != null ? v.myDice[ui.die] + ui.shift : null;
+  const last = v.log.length ? tx(T, v.log[v.log.length - 1]) : '';
+
+  root.innerHTML = `<div class="sa">
+  ${status(st, cls)}
+  <div class="hdr">
+    <div class="rounds">${Array.from({ length: ROUNDS }, (_, k) => `<i class="${k + 1 < v.round ? 'done' : k + 1 === v.round ? 'now' : ''}"></i>`).join('')}</div>
+    <span class="lvl">${LEVELS[v.level].name}${final ? ' · final' : ''}</span>
+    <span class="rolechip" style="background:${RC[me]}">${T[me]}</span>
+    <button class="chip ico" data-a="theme" title="Switch theme">${T.toggle}</button>
   </div>
-  <div class="trk">${track}</div>
-  <div class="gauges">
-    <div class="g">${T.balance} <span class="mut">(crash at ±${lim})</span><div class="tilt">${tiltCells}</div></div>
-    <div class="g">${v.round === ROUNDS ? `${T.thrust}: stop if ≤ <b>${bp}</b>` : `${T.thrust}: &lt;${d.low} → 0 · ${d.low}–${d.high} → 1 · &gt;${d.high} → 2`}
-      <div class="mut" style="margin-top:4px">${T.focus}: ${'●'.repeat(v.focus)}${'○'.repeat(3 - v.focus)}${v.lastThrust ? ` · last ${v.lastThrust.sum}` : ''}</div></div>
+  <div class="strip">${cells}</div>
+  <div class="inst">
+    <div class="gauge">${attitude(v.tilt, lim)}<div class="cap">${T.balance} · crash ±${lim}</div></div>
+    <div class="gauge">${sp.svg}<div class="cap">${sp.cap}</div></div>
   </div>
   ${v.phase === 'config' ? configHTML(v, ctx, T) : ''}
-  ${v.phase === 'brief' && !v.ready[ctx.seat] ? `<div style="margin-top:12px"><button class="pri" data-a="ready" style="width:100%">Ready, roll dice</button></div>` : ''}
-  ${v.phase === 'place' ? `
-    <div class="dice">${v.myDice.map((x, i) => `<button class="die ${ui.die === i ? 'sel' : ''}" data-a="die" data-i="${i}" ${myTurn ? '' : 'disabled'}>${ui.die === i && ui.shift ? x + ui.shift : x}</button>`).join('') || '<span class="mut">No dice left</span>'}</div>
-    <div class="row" style="justify-content:center">
-      <span class="mut sm-t">${esc(pname)}: ${v.partnerDice} hidden dice</span>
-      ${myTurn && ui.die != null && v.focus ? `<button class="sm" data-a="sh" data-d="-1">−1</button><b>${curVal}</b><button class="sm" data-a="sh" data-d="1">+1</button><span class="mut sm-t">uses ${Math.abs(ui.shift)} focus</span>` : ''}
-      ${myTurn && !v.legal.length ? `<button class="sm" data-a="discard">Discard a die (no legal moves)</button>` : ''}
-    </div>` : ''}
-  ${v.phase === 'end' ? `<div style="margin-top:12px">${ctx.seat === 0 ? `<button class="pri" data-a="again" style="width:100%">New flight</button>` : '<span class="mut">The host can start a new flight.</span>'}</div>` : ''}
+  ${v.phase === 'brief' && !v.ready[ctx.seat] ? `<div class="btnbar"><button class="pri big" data-a="ready">🎲 Ready, roll</button></div>` : ''}
+  ${v.phase === 'end' ? `<div class="btnbar">${ctx.seat === 0 ? '<button class="pri big" data-a="again">New flight</button>' : '<span class="mut" style="text-align:center">Host can start a new flight</span>'}</div>` : ''}
+  ${v.phase === 'place' ? `<div class="tray">
+    <div class="mydice">${v.myDice.map((x, i) => `<button class="dbtn ${ui.die === i ? 'sel' : ''}" data-a="die" data-i="${i}" ${myTurn ? '' : 'disabled'}>${dieSVG(ui.die === i ? x + ui.shift : x, { size: 56, fill: RC[me], pip: '#0a1018' })}</button>`).join('') || '<span class="mut">All your dice are placed</span>'}</div>
+    ${myTurn && ui.die != null && v.focus ? `<div class="focusrow"><button class="round" data-a="sh" data-d="-1">−</button><span class="mut sm-t">✨ ${Math.abs(ui.shift)}/${v.focus} focus → <b style="color:#fff">${curVal}</b></span><button class="round" data-a="sh" data-d="1">+</button></div>` : ''}
+    ${myTurn && !v.legal.length ? `<button data-a="discard">${ui.die == null ? 'No legal moves: pick a die to discard' : 'Discard this die'}</button>` : ''}
+    <div class="partner">${esc(pname)}: ${Array.from({ length: v.partnerDice }, () => dieSVG(null, { size: 20, fill: '#2a3a50', pip: '#fff', hidden: true })).join('') || 'done'}</div>
+  </div>` : ''}
   <div class="panel">
-    ${group(T.balance, ['balC', 'balF'], `${T.C[0]} | ${T.F[0]}`)}
-    ${group(T.thrust, ['thrC', 'thrF'], `${T.C[0]} | ${T.F[0]}`)}
-    ${group(T.gear, ['gear0', 'gear1', 'gear2'], `${T.C} · ${c.gear}/3`)}
-    ${group(T.flaps, ['flap0', 'flap1', 'flap2', 'flap3'], `${T.F} · ${c.flaps}/4`)}
-    ${group(T.brakes, ['brake0', 'brake1', 'brake2'], `${T.F} · stop ≤${bp}`)}
-    ${group(T.radio, ['radC', 'radF1', 'radF2'], `${T.C[0]} | ${T.F[0]} ${T.F[0]}`)}
-    <div class="wide">${group(T.focus, ['foc0', 'foc1', 'foc2'], 'shared · any die → +1 token')}</div>
+    ${grp('balance', ['balC', 'balF'])}
+    ${grp('thrust', ['thrC', 'thrF'])}
+    ${grp('gear', ['gear0', 'gear1', 'gear2'], `${c.gear}/3`)}
+    ${grp('radio', ['radC', 'radF1', 'radF2'])}
+    ${grp('flaps', ['flap0', 'flap1', 'flap2', 'flap3'], `${c.flaps}/4`, true)}
+    ${grp('brakes', ['brake0', 'brake1', 'brake2'], `stop ≤${brakePower(v)}`)}
+    ${grp('focus', ['foc0', 'foc1', 'foc2'], `${'<i class="tok on"></i>'.repeat(v.focus)}${'<i class="tok"></i>'.repeat(3 - v.focus)}`)}
   </div>
-  <div class="log">${v.log.map(l => esc(tx(T, l))).join('<br>')}</div>
-  <div class="row" style="margin-top:10px"><span class="mut sm-t">Theme (this phone):</span>
-    <button class="sm" data-a="theme" data-t="air">Airliner</button><button class="sm" data-a="theme" data-t="space">Space dock</button></div>
-  ${rulesBox(rulesHTML(T, lim))}`;
+  <div class="last">${esc(last)}</div>
+  </div>`;
 
   delegate(root, {
     die: el => { const i = +el.dataset.i; ui.die = ui.die === i ? null : i; ui.shift = 0; render(root, v, ctx); },
     sh: el => { if (ui.die == null) return; const n = ui.shift + +el.dataset.d; const val = v.myDice[ui.die] + n; if (Math.abs(n) <= v.focus && val >= 1 && val <= 6) ui.shift = n; render(root, v, ctx); },
     slot: el => { if (ui.die == null) return; ctx.send({ type: 'place', die: ui.die, slot: el.dataset.id, shift: ui.shift }); ui.die = null; ui.shift = 0; },
-    discard: () => { if (ui.die == null) return alert('Select the die to discard first'); ctx.send({ type: 'discard', die: ui.die }); ui.die = null; },
+    discard: () => { if (ui.die == null) return; ctx.send({ type: 'discard', die: ui.die }); ui.die = null; },
     ready: () => ctx.send({ type: 'ready' }),
     again: () => ctx.send({ type: 'again' }),
     level: el => ctx.send({ type: 'config', level: el.dataset.l }),
     swap: () => ctx.send({ type: 'config', swap: true }),
     start: () => ctx.send({ type: 'start' }),
-    theme: el => { localStorage.setItem('bgp-sky-theme', el.dataset.t); render(root, v, ctx); },
+    theme: () => { localStorage.setItem('bgp-sky-theme', T === THEMES.air ? 'space' : 'air'); render(root, v, ctx); },
   });
 }
 
 function configHTML(v, ctx, T) {
-  if (ctx.seat !== 0) return `<div class="card" style="margin-top:12px">Level: <b>${LEVELS[v.level].name}</b>. You are the <b>${T[v.roles[1]]}</b>.</div>`;
-  return `<div class="card stack" style="margin-top:12px">
-    <div class="row">${Object.entries(LEVELS).map(([k, L]) => `<button class="${v.level === k ? 'pri' : ''}" data-a="level" data-l="${k}">${L.name}</button>`).join('')}</div>
-    <div class="mut sm-t">${LEVELS[v.level].note}</div>
-    <div class="row">You: <b>${T[v.roles[0]]}</b> · ${esc(ctx.names[1])}: <b>${T[v.roles[1]]}</b> <button class="sm" data-a="swap">Swap roles</button></div>
-    <button class="pri" data-a="start" ${ctx.online ? '' : 'disabled'}>${ctx.online ? 'Start' : 'Waiting for your friend…'}</button>
+  const host = ctx.seat === 0;
+  return `<div class="cfg stack">
+    <div class="seg">${Object.entries(LEVELS).map(([k, L]) => `<button class="${v.level === k ? 'on' : ''}" data-a="level" data-l="${k}" ${host ? '' : 'disabled'}>${L.name}</button>`).join('')}</div>
+    <div class="row" style="justify-content:center; gap:14px">
+      <span class="rolechip" style="background:${RC[v.roles[0]]}; color:#0a1018; padding:4px 10px; border-radius:99px; font-weight:700; font-size:12px">${esc(ctx.names[0])} · ${T[v.roles[0]]}</span>
+      ${host ? '<button class="chip ico" data-a="swap">⇄</button>' : '⇄'}
+      <span class="rolechip" style="background:${RC[v.roles[1]]}; color:#0a1018; padding:4px 10px; border-radius:99px; font-weight:700; font-size:12px">${esc(ctx.names[1])} · ${T[v.roles[1]]}</span>
+    </div>
+    ${host ? `<button class="pri big" style="width:100%" data-a="start" ${ctx.online ? '' : 'disabled'}>${ctx.online ? '🛫 Take off' : 'Waiting for your friend…'}</button>` : ''}
   </div>`;
 }
 
-function rulesHTML(T, lim) {
-  return `<p><b>Goal:</b> together, reach the ${T.goal.toLowerCase()} and land on round 7: level, gear and flaps fully out, no ${T.traffic} left, and touchdown speed within your brakes.</p>
-  <ul>
-    <li><b>Briefing:</b> talk freely and plan. When both tap Ready, each rolls 4 secret dice. <b>No talking until all 8 are placed.</b></li>
-    <li>${T.C} places first, then you alternate one die at a time.</li>
-    <li><b>${T.balance}</b> and <b>${T.thrust}</b> must each get one die from both players every round.</li>
-    <li><b>${T.balance}:</b> tilt changes by (${T.F} die − ${T.C} die). Reaching ±${lim} is a crash. You must land at 0.</li>
-    <li><b>${T.thrust}:</b> sum below the low mark = stay; between the marks = advance 1; above the high mark = advance 2. ${T.flaps} raise the low mark, ${T.gear} raise the high mark. You can't leave a space with ${T.traffic} on it or pass the ${T.goal.toLowerCase()}. Be on the ${T.goal.toLowerCase()} by the end of round 6.</li>
-    <li><b>${T.radio}:</b> a die of value N removes one ${T.traffic} N−1 spaces ahead (1 = your current space).</li>
-    <li><b>${T.gear}</b> (any order) and <b>${T.flaps}</b> (in order) need the shown values and stay deployed.</li>
-    <li><b>${T.brakes}</b> (in order) raise stopping power: 3 / 5 / 7 / 9. In round 7, thrust doesn't move you: the sum must be ≤ your stopping power.</li>
-    <li><b>${T.focus}:</b> put any die there for a token (max 3). Spend tokens to change a die by ±1 each before placing.</li>
-  </ul>`;
+export function rules() {
+  const T = theme(); const lim = 3;
+  return `<h2>${T === THEMES.space ? '🚀' : '✈️'} Silent Approach</h2>
+  <p>Co-operative. Both of you win or lose together. Bring the craft to the ${T.goal.toLowerCase()} and land in round 7.</p>
+  <h3>Each round</h3><ul>
+  <li><b>Briefing:</b> talk and plan. When both tap Ready, each gets 4 secret dice.</li>
+  <li><b>🤫 Silence:</b> no talking (chat locks) until all 8 dice are placed. ${T.C} places first, then alternate.</li>
+  <li>Every round both must put one die on <b>${T.balance}</b> and one on <b>${T.thrust}</b>.</li></ul>
+  <h3>Controls</h3><ul>
+  <li>⚖️ <b>${T.balance}:</b> tilt changes by ${T.F} die − ${T.C} die. Crash at ±${lim} (±2 in Storm). Land at 0.</li>
+  <li>⚡ <b>${T.thrust}:</b> sum in the green zone moves 1, above it moves 2, below stays. ${T.flaps} push the low mark up, ${T.gear} push the high mark up. You can't leave a space with ${T.traffic}, or overshoot. Be on the ${T.goal.toLowerCase()} after round 6.</li>
+  <li>📡 <b>${T.radio}:</b> a die N clears one ${T.traffic} N−1 spaces ahead (1 = your space).</li>
+  <li>⚙️ <b>${T.gear}</b> (${T.C}, any order) and 🪽 <b>${T.flaps}</b> (${T.F}, left to right) need the shown values and stay out.</li>
+  <li>🛑 <b>${T.brakes}</b> (${T.F}, in order): stopping power 3 → 5 → 7 → 9.</li>
+  <li>✨ <b>Focus:</b> any die there gives a token (max 3). Spend tokens to change a die ±1 each.</li></ul>
+  <h3>Landing (round 7)</h3><ul><li>Thrust doesn't move you: the sum must be ≤ stopping power. Tilt 0, all ${T.gear} and ${T.flaps} out, no ${T.traffic} left.</li></ul>
+  <p class="mut">Tap 🚀/✈️ in the game to switch between airliner and space dock. Only your phone changes.</p>`;
 }

@@ -11,6 +11,6 @@ Original two-player board games you can play on two phones, on any network.
 2. Tap **Create** on a game and share the 5-letter code, or use the **Invite** link.
 3. Your friend opens the site and taps **Join**.
 
-The phones connect directly over WebRTC (PeerJS). The host's phone keeps the game state, so the host should keep the page open. If someone drops, they reconnect automatically with the same code.
+The phones talk through public MQTT relays over secure WebSockets (HiveMQ and EMQX, both used at once), so it works on any network. The host's phone keeps the game state, so the host should keep the page open. If someone drops, they reconnect automatically with the same code.
 
 Plain static HTML/JS, with no build step.

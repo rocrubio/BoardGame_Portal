@@ -1,22 +1,24 @@
-import { Host, Guest, newCode } from './net.js';
-import * as sky from './games/sky.js';
-import * as ranks from './games/ranks.js';
-import * as crowns from './games/crowns.js';
-import { esc, toast, closeSheet } from './ui.js';
+import { Host, Guest, newCode } from './net.js?v=3';
+import * as sky from './games/sky.js?v=3';
+import * as ranks from './games/ranks.js?v=3';
+import * as crowns from './games/crowns.js?v=3';
+import { esc, toast, openSheet, closeSheet } from './ui.js?v=3';
 
 const GAMES = { [sky.meta.id]: sky, [ranks.meta.id]: ranks, [crowns.meta.id]: crowns };
 const app = document.getElementById('app');
 const bar = document.getElementById('room-bar');
 let session = null;
-
 const getName = () => localStorage.getItem('bgp-name') || '';
 
 function route() {
   if (session) { session.destroy(); session = null; }
   closeSheet();
+  document.body.dataset.game = '';
   const p = new URLSearchParams(location.hash.slice(1));
-  if (p.get('host') && GAMES[p.get('g')]) return hostSession(p.get('host').toUpperCase(), p.get('g'));
-  if (p.get('join')) return guestSession(p.get('join').toUpperCase());
+  try {
+    if (p.get('host') && GAMES[p.get('g')]) return hostSession(p.get('host').toUpperCase(), p.get('g'));
+    if (p.get('join')) return guestSession(p.get('join').toUpperCase());
+  } catch (e) { app.innerHTML = `<div class="banner lose">${esc(e.message)}</div>`; return; }
   home();
 }
 window.addEventListener('hashchange', route);
@@ -25,39 +27,29 @@ window.addEventListener('hashchange', route);
 function home() {
   bar.innerHTML = '';
   const tiles = Object.values(GAMES).map(g => `
-    <div class="card game-tile">
-      <div class="ico">${g.meta.icon}</div>
-      <div class="grow">
-        <h2>${g.meta.name}</h2>
-        <div class="mut sm-t">${g.meta.blurb}</div>
-      </div>
-      <button class="pri" data-create="${g.meta.id}">Create</button>
-    </div>`).join('');
+    <button class="tile" data-create="${g.meta.id}" style="--tc:${g.meta.color}">
+      <div class="tile-art">${g.meta.art}</div>
+      <div class="tile-txt"><b>${g.meta.name}</b><span>${g.meta.blurb}</span></div>
+      <span class="tile-go">Create ›</span>
+    </button>`).join('');
   app.innerHTML = `
+    <section class="hero">
+      <h1>Play together,<br>anywhere.</h1>
+      <p class="mut">Two phones, one room code. Works on any wifi or mobile data.</p>
+    </section>
     <div class="stack">
-      <div class="card stack">
-        <label class="mut sm-t" for="nm">Your name</label>
-        <input id="nm" maxlength="20" placeholder="e.g. Alex" value="${esc(getName())}">
-      </div>
-      <div class="card stack">
-        <h2>Join a friend</h2>
-        <div class="row">
-          <input id="jc" class="grow" maxlength="5" placeholder="ROOM CODE" style="text-transform:uppercase; letter-spacing:.15em; width:auto">
-          <button id="jb" class="pri">Join</button>
-        </div>
-      </div>
-      <h3 style="margin-top:20px">Games · 2 players</h3>
+      <div class="namebox"><span>👤</span><input id="nm" maxlength="20" placeholder="Your name" value="${esc(getName())}"></div>
       <div class="games">${tiles}</div>
-      <p class="mut sm-t">Rooms connect phone to phone directly. Works on any network: share the code or link.</p>
+      <div class="joinbox">
+        <input id="jc" maxlength="5" placeholder="ROOM CODE" autocapitalize="characters" autocomplete="off">
+        <button id="jb" class="pri">Join</button>
+      </div>
     </div>`;
   const nm = document.getElementById('nm');
   const saveName = () => localStorage.setItem('bgp-name', nm.value.trim());
   nm.oninput = saveName;
   const needName = () => { if (!nm.value.trim()) { nm.focus(); toast('Enter your name first'); return true; } saveName(); return false; };
-  app.querySelectorAll('[data-create]').forEach(b => b.onclick = () => {
-    if (needName()) return;
-    location.hash = `host=${newCode()}&g=${b.dataset.create}`;
-  });
+  app.querySelectorAll('[data-create]').forEach(b => b.onclick = () => { if (!needName()) location.hash = `host=${newCode()}&g=${b.dataset.create}`; });
   const join = () => {
     const c = document.getElementById('jc').value.trim().toUpperCase();
     if (needName()) return;
@@ -68,51 +60,51 @@ function home() {
   document.getElementById('jc').onkeydown = e => { if (e.key === 'Enter') join(); };
 }
 
-/* ---------------- Shared room shell ---------------- */
-function shell(code, isHost) {
-  app.innerHTML = `
-    <div id="pre"></div>
-    <div id="board"></div>
-    <div class="chat card">
-      <div class="row"><h3 class="grow" style="margin:0">Chat</h3><span id="chat-note" class="mut sm-t"></span></div>
-      <div class="chat-log" id="chat-log"></div>
-      <form class="row" id="chat-f"><input id="chat-i" class="grow" maxlength="200" placeholder="Message" autocomplete="off" style="width:auto"><button>Send</button></form>
-    </div>
-    <p style="margin-top:16px"><a href="#" class="mut sm-t">← Leave room</a></p>`;
-  bar.innerHTML = `<span class="dot" id="dot"></span><span class="code" style="font-size:15px">${code}</span><button class="sm" id="share">Invite</button>`;
+/* ---------------- Room shell ---------------- */
+let chatLog = [], unread = 0, chatLocked = null, chatSend = null;
+function shell(code, game) {
+  chatLog = []; unread = 0; chatLocked = null;
+  document.body.dataset.game = game ? game.meta.id : '';
+  app.innerHTML = `<div id="pre"></div><div id="board"></div>`;
+  bar.innerHTML = `
+    <span class="dot" id="dot"></span>
+    <button class="chip" id="share" title="Invite">${code} ⤴</button>
+    <button class="chip ico" id="rules" title="How to play">?</button>
+    <button class="chip ico" id="chat" title="Chat">💬<i id="unread" hidden></i></button>
+    <a class="chip ico" href="#" title="Leave">✕</a>`;
   document.getElementById('share').onclick = () => {
     const url = `${location.origin}${location.pathname}#join=${code}`;
-    if (navigator.share) navigator.share({ title: 'Join my game', text: `Room ${code}`, url }).catch(() => {});
-    else navigator.clipboard.writeText(url).then(() => toast('Link copied'), () => toast(url));
+    if (navigator.share) navigator.share({ title: 'Join my game', text: `Join my game. Room ${code}`, url }).catch(() => {});
+    else navigator.clipboard.writeText(url).then(() => toast('Invite link copied'), () => toast(url));
   };
+  document.getElementById('chat').onclick = openChat;
+  document.getElementById('rules').onclick = () => { const g = session?.game(); if (g) openSheet(`<div class="rules">${g.rules()}</div>`); };
 }
-function setDot(state) {
-  const d = document.getElementById('dot');
-  if (d) d.className = 'dot ' + (state === 'on' ? 'on' : state === 'off' ? 'off' : '');
+function setDot(state) { const d = document.getElementById('dot'); if (d) d.className = 'dot ' + state; }
+function openChat() {
+  unread = 0; badge();
+  openSheet(`<h2>Chat</h2><div class="chat-log" id="chat-log">${chatLog.map(chatLine).join('') || '<div class="mut">No messages yet</div>'}</div>
+    <form class="row" id="chat-f" style="margin-top:10px"><input id="chat-i" class="grow" maxlength="200" autocomplete="off" style="width:auto" ${chatLocked ? 'disabled placeholder="' + esc(chatLocked) + '"' : 'placeholder="Message"'}><button class="pri" ${chatLocked ? 'disabled' : ''}>Send</button></form>`, s => {
+    const log = s.querySelector('#chat-log'); log.scrollTop = log.scrollHeight;
+    s.querySelector('#chat-f').onsubmit = e => { e.preventDefault(); const i = s.querySelector('#chat-i'); const t = i.value.trim(); if (t && chatSend) { chatSend(t); i.value = ''; } };
+    if (!chatLocked) s.querySelector('#chat-i').focus();
+  });
 }
-function chatUI(onSend) {
-  const f = document.getElementById('chat-f'), i = document.getElementById('chat-i');
-  f.onsubmit = e => { e.preventDefault(); const t = i.value.trim(); if (!t || i.disabled) return; onSend(t); i.value = ''; };
+const chatLine = c => `<div><b class="seat${c.seat}">${esc(c.name)}</b> ${esc(c.text)}</div>`;
+function addChat(seat, name, text, mine) {
+  chatLog.push({ seat, name, text });
+  const log = document.getElementById('chat-log');
+  if (log) { log.insertAdjacentHTML('beforeend', chatLine({ seat, name, text })); log.scrollTop = log.scrollHeight; }
+  else if (!mine) { unread++; badge(); toast(`💬 ${name}: ${text}`); }
 }
-function addChat(seat, name, text) {
-  const log = document.getElementById('chat-log'); if (!log) return;
-  const d = document.createElement('div');
-  d.innerHTML = `<b class="seat${seat}">${esc(name)}:</b> ${esc(text)}`;
-  log.appendChild(d); log.scrollTop = log.scrollHeight;
-}
-function lockChat(locked, note) {
-  const i = document.getElementById('chat-i'); if (!i) return;
-  i.disabled = !!locked; i.placeholder = locked ? 'Chat closed' : 'Message';
-  document.getElementById('chat-note').textContent = note || '';
-}
+function badge() { const u = document.getElementById('unread'); if (u) { u.hidden = !unread; u.textContent = unread; } }
 
 function renderGame(game, view, seat, names, send, online) {
   const pre = document.getElementById('pre');
-  pre.innerHTML = online ? '' : `<div class="banner" style="margin-bottom:12px">${seat === 0 ? 'Waiting for your friend to join…' : 'Connecting to host…'}</div>`;
+  if (pre) pre.innerHTML = online ? '' : `<div class="waiting">${seat === 0 ? `<b>Waiting for your friend</b><span>Share the code <b class="code">${session?.code}</b> with the ⤴ button</span>` : '<b>Connecting…</b><span>Looking for the host’s room</span>'}</div>`;
   const root = document.getElementById('board');
   game.render(root, view, { seat, names, send, online });
-  const lock = game.chatLock ? game.chatLock(view) : null;
-  lockChat(!!lock, lock || '');
+  chatLocked = game.chatLock ? game.chatLock(view) : null;
 }
 
 /* ---------------- Host ---------------- */
@@ -121,20 +113,14 @@ function hostSession(code, gid) {
   const key = `bgp-room-${code}`;
   let saved = null; try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
   let state = saved && saved.g === gid ? saved.state : game.create();
-  const names = [getName() || 'Host', saved?.names?.[1] || 'Guest'];
+  let rev = saved?.rev || 0;
+  const names = [getName() || 'Host', saved?.names?.[1] || 'Friend'];
   let online = false;
-  shell(code, true);
-  document.getElementById('pre').innerHTML = `
-    <div class="card stack" id="invite" style="text-align:center; margin-bottom:12px">
-      <div class="mut sm-t">Share this code with your friend</div>
-      <div class="code">${code}</div>
-      <div class="mut sm-t">They open this site and tap Join, or use the Invite button.</div>
-    </div>`;
-
-  const persist = () => localStorage.setItem(key, JSON.stringify({ g: gid, state, names, t: Date.now() }));
+  shell(code, game);
+  const persist = () => localStorage.setItem(key, JSON.stringify({ g: gid, state, names, rev, t: Date.now() }));
   const push = () => {
-    persist();
-    host.send({ t: 'state', g: gid, view: game.view(state, 1), names });
+    rev++; persist();
+    host.send({ t: 'state', g: gid, rev, view: game.view(state, 1), names });
     renderGame(game, game.view(state, 0), 0, names, a => act(0, a), online);
   };
   const act = (seat, action) => {
@@ -147,52 +133,55 @@ function hostSession(code, gid) {
     }
   };
   const host = new Host(code, {
-    onStatus: s => setDot(s === 'online' ? (online ? 'on' : '') : 'off'),
-    onGuest: (on, name) => {
-      online = on; setDot(on ? 'on' : '');
-      if (on) { names[1] = name; toast(`${name} joined`); } else toast('Your friend disconnected');
+    onStatus: s => setDot(s === 'online' ? (online ? 'on' : 'wait') : 'off'),
+    onGuest: (on, name, again) => {
+      online = on; setDot(on ? 'on' : 'wait');
+      if (on && name) names[1] = name;
+      if (!again) toast(on ? `${names[1]} joined` : `${names[1]} disconnected`);
       push();
     },
     onMessage: m => {
       if (m.t === 'action') act(1, m.action);
-      else if (m.t === 'chat') { const txt = String(m.text).slice(0, 200); if (game.chatLock && game.chatLock(state)) return; addChat(1, names[1], txt); host.send({ t: 'chat', seat: 1, text: txt }); }
+      else if (m.t === 'chat') {
+        if (game.chatLock && game.chatLock(state)) return;
+        const txt = String(m.text).slice(0, 200);
+        addChat(1, names[1], txt); host.send({ t: 'chat', seat: 1, text: txt });
+      }
     },
-    onError: msg => toast(msg),
   });
-  chatUI(text => { addChat(0, names[0], text); host.send({ t: 'chat', seat: 0, text }); });
-  session = { destroy: () => host.destroy() };
-  renderGame(game, game.view(state, 0), 0, names, a => act(0, a), false);
+  chatSend = text => { addChat(0, names[0], text, true); host.send({ t: 'chat', seat: 0, text }); };
+  session = { code, game: () => game, destroy: () => host.destroy() };
+  push();
 }
 
 /* ---------------- Guest ---------------- */
 function guestSession(code) {
-  shell(code, false);
-  let game = null, view = null, names = ['Host', 'You'], online = false;
-  if (!getName()) {
-    const n = prompt('Your name?') || 'Guest';
-    localStorage.setItem('bgp-name', n.trim().slice(0, 20));
-  }
-  document.getElementById('pre').innerHTML = `<div class="banner">Connecting to room ${code}…</div>`;
+  if (!getName()) localStorage.setItem('bgp-name', (prompt('Your name?') || 'Friend').trim().slice(0, 20));
+  shell(code, null);
+  let game = null, view = null, names = ['Host', getName()], online = false;
+  document.getElementById('pre').innerHTML = `<div class="waiting"><b>Connecting…</b><span>Room ${code}</span></div>`;
+  const draw = () => { if (game && view) renderGame(game, view, 1, names, send, online); };
   const guest = new Guest(code, getName(), {
     onStatus: s => {
-      online = s === 'online'; setDot(online ? 'on' : 'off');
-      if (s === 'nohost') document.getElementById('pre').innerHTML = `<div class="banner">Room ${code} not found yet. Retrying… (the host must keep the game open)</div>`;
-      if (game && view) renderGame(game, view, 1, names, send, online);
+      online = s === 'online'; setDot(online ? 'on' : s === 'nohost' ? 'wait' : 'off');
+      if (!view) document.getElementById('pre').innerHTML = `<div class="waiting"><b>${s === 'offline' ? 'Connecting…' : s === 'nohost' ? 'Waiting for host' : 'Connected'}</b><span>Room ${code}${s === 'nohost' ? ' · the host must have the game open' : ''}</span></div>`;
+      else draw();
     },
     onMessage: m => {
       if (m.t === 'state') {
         game = GAMES[m.g]; view = m.view; names = m.names;
-        if (game) renderGame(game, view, 1, names, send, online);
+        document.body.dataset.game = m.g;
+        draw();
       } else if (m.t === 'chat') {
-        if (m.seat === 0) addChat(0, names[0], m.text); else addChat(1, names[1], m.text);
+        if (m.seat === 1) return; // our own echo is added locally
+        addChat(0, names[0], m.text);
       } else if (m.t === 'err') toast(m.msg);
       else if (m.t === 'full') { toast('That room already has two players'); location.hash = ''; }
     },
-    onError: msg => toast(msg),
   });
-  const send = action => { if (!guest.send({ t: 'action', action })) toast('Not connected'); };
-  chatUI(text => { if (guest.send({ t: 'chat', text })) {} else toast('Not connected'); });
-  session = { destroy: () => guest.destroy() };
+  const send = action => { if (!guest.send({ t: 'action', action })) toast('Not connected, retrying…'); };
+  chatSend = text => { if (guest.send({ t: 'chat', text })) addChat(1, names[1], text, true); else toast('Not connected'); };
+  session = { code, game: () => game, destroy: () => guest.destroy() };
 }
 
-try { route(); } catch (e) { app.innerHTML = `<div class="banner lose">${esc(e.message)}</div>`; }
+route();

@@ -1,8 +1,12 @@
 // HIDDEN RANKS — original 2-player hidden-information battle game.
 // Secretly deploy your army; ranks are revealed only in combat. Capture the enemy Banner.
-import { esc, delegate, rulesBox } from '../ui.js';
+import { esc, delegate, status, flash } from '../ui.js?v=3';
 
-export const meta = { id: 'ranks', name: 'Hidden Ranks', icon: '⚑', blurb: 'Hidden armies on a 10×10 field. Bluff, scout and capture the Banner.' };
+export const meta = {
+  id: 'ranks', name: 'Hidden Ranks', color: '#e0a93b',
+  blurb: 'Secret armies. Bluff, scout, capture the Banner.',
+  art: `<svg viewBox="0 0 80 80"><rect width="80" height="80" fill="#3d5a2a"/><g stroke="#2f4720" stroke-width="1">${[16,32,48,64].map(x=>`<line x1="${x}" y1="0" x2="${x}" y2="80"/><line x1="0" y1="${x}" x2="80" y2="${x}"/>`).join('')}</g><rect x="34" y="34" width="12" height="12" fill="#3f7fb0"/><rect x="18" y="50" width="12" height="13" rx="3" fill="#2b8a8a"/><rect x="50" y="18" width="12" height="13" rx="3" fill="#c9842b"/><text x="24" y="60" font-size="9" font-weight="700" text-anchor="middle" fill="#fff">9</text><path d="M56 21v8M56 21h5l-1.5 2 1.5 2h-5" stroke="#fff" stroke-width="1.6" fill="none"/></svg>`,
+};
 
 export const N = 10;
 export const PIECES = {
@@ -112,71 +116,91 @@ export function view(st, seat) {
 }
 
 /* ---------------- Render ---------------- */
-const ui = { sel: null };
-const lbl = k => (k === 'M' ? '✹' : k === 'B' ? '⚑' : k);
+export const ICONS = { 10: '👑', 9: '🦅', 8: '🐺', 7: '🐻', 6: '🏹', 5: '🛡️', 4: '🔦', 3: '⛏️', 2: '🐎', 1: '🗡️', M: '💣', B: '🚩' };
+const TEAM = [{ n: 'Tide', c: '#2b9c9c', d: '#1b6b6b' }, { n: 'Ember', c: '#d68a2e', d: '#94591a' }];
+const ui = { sel: null, battleKey: null };
+const CSS = `
+.hr .board{margin-top:12px; padding:8px; border-radius:18px; background:linear-gradient(#5a7a3a,#3f5c28); box-shadow:inset 0 0 0 2px #2d421c, 0 10px 30px #0008}
+.hr .grid{display:grid; grid-template-columns:repeat(10,1fr); gap:3px; touch-action:manipulation}
+.hr .sq{aspect-ratio:1; padding:0; border:0; border-radius:5px; background:#6b8c45; display:grid; place-items:center; position:relative; min-width:0}
+.hr .sq:nth-child(odd){background:#668741}
+.hr .sq.lake{background:radial-gradient(circle at 30% 30%,#6db3e0,#2f6f9e); box-shadow:inset 0 0 6px #0005}
+.hr .sq.zn{background:#7d9c55}
+.hr .sq.tg::after{content:''; position:absolute; inset:28%; border-radius:50%; background:#fff9; box-shadow:0 0 8px #fff}
+.hr .sq.tg.atk::after{inset:8%; background:none; border:3px solid #ff5d5d; box-shadow:0 0 8px #ff5d5d}
+.hr .sq.lm{box-shadow:inset 0 0 0 2px #ffe08a}
+.hr .pc{width:90%; height:90%; border-radius:6px; display:flex; flex-direction:column; align-items:center; justify-content:center; line-height:1; position:relative;
+  box-shadow:0 3px 0 var(--d), 0 4px 6px #0006; transform:translateY(-2px); transition:transform .15s}
+.hr .pc .ic{font-size:clamp(11px,3.6vw,19px)} .hr .pc .rk{font-size:clamp(8px,2.4vw,11px); font-weight:800; color:#fff; margin-top:1px}
+.hr .pc.back .emb{width:45%; height:45%; border-radius:50%; border:2px solid #ffffff70}
+.hr .pc.rev::before{content:''; position:absolute; top:2px; right:2px; width:5px; height:5px; border-radius:50%; background:#fff}
+.hr .sq.sel .pc{transform:translateY(-6px) scale(1.08); box-shadow:0 7px 0 var(--d), 0 10px 14px #0008; outline:2px solid #fff}
+.hr .bar{display:flex; gap:8px; margin-top:10px}
+.hr .bar>*{flex:1}
+.hr .lost{display:flex; flex-wrap:wrap; gap:3px; margin-top:4px; min-height:24px}
+.hr .mini{width:24px; height:24px; border-radius:5px; display:grid; place-items:center; font-size:13px; opacity:.85}
+.hr .side{margin-top:10px; padding:10px 12px; border-radius:14px; background:#ffffff08; border:1px solid #ffffff12}
+.hr .side .t{font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.08em}
+.hr .legend{display:grid; grid-template-columns:repeat(3,1fr); gap:4px 10px; font-size:12px; color:var(--mut); margin-top:10px}
+.clash{display:flex; align-items:center; gap:18px; justify-content:center; margin:6px 0 10px}
+.clash .pcb{width:64px; height:64px; border-radius:12px; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:28px; color:#fff; font-weight:800; position:relative}
+.clash .pcb small{font-size:13px} .clash .pcb.dead{filter:grayscale(1) brightness(.6)} .clash .pcb.dead::after{content:'✕'; position:absolute; font-size:48px; color:#ff5d5d}
+`;
+function ensureStyle() { if (!document.getElementById('hr-css')) { const s = document.createElement('style'); s.id = 'hr-css'; s.textContent = CSS; document.head.appendChild(s); } }
+const piece = (p, { big = false } = {}) => {
+  const t = TEAM[p.o];
+  if (p.k == null) return `<span class="pc back" style="background:${t.c}; --d:${t.d}"><span class="emb"></span></span>`;
+  return `<span class="pc ${p.rev ? 'rev' : ''}" style="background:${t.c}; --d:${t.d}"><span class="ic">${ICONS[p.k]}</span>${typeof p.k === 'number' ? `<span class="rk">${p.k}</span>` : ''}</span>`;
+};
 
 export function render(root, v, ctx) {
+  ensureStyle();
   const me = ctx.seat, opp = 1 - me, flip = me === 1;
   const pn = ctx.names[opp];
-  const targets = new Set(ui.sel && v.moves?.[ui.sel] ? v.moves[ui.sel].map(t => t.join(',')) : []);
   if (ui.sel && v.phase === 'play' && !v.moves?.[ui.sel]) ui.sel = null;
+  const targets = new Set(ui.sel && v.moves?.[ui.sel] ? v.moves[ui.sel].map(t => t.join(',')) : []);
   const myTurn = v.phase === 'play' && v.turn === me;
-  let status;
-  if (v.phase === 'setup') status = v.ready[me] ? `Ready. Waiting for ${esc(pn)}…` : 'Deploy your army: tap two of your pieces to swap them. Your Banner is ⚑.';
-  else if (v.phase === 'play') status = myTurn ? 'Your move.' : `${esc(pn)} is moving…`;
-  else status = (v.winner === me ? 'You win! ' : 'You lose. ') + esc(v.why);
-  const bcls = v.phase === 'end' ? (v.winner === me ? 'win' : 'lose') : myTurn ? 'turn' : '';
+
+  // battle pop-up once per battle
+  const b = v.battle;
+  const bk = b ? `${b.at}-${b.att.k}-${b.def.k}-${JSON.stringify(v.last)}-${v.lost[0].length + v.lost[1].length}` : null;
+  if (b && bk !== ui.battleKey) {
+    ui.battleKey = bk;
+    const box = (x, dead) => `<div class="pcb ${dead ? 'dead' : ''}" style="background:${TEAM[x.o].c}">${ICONS[x.k]}<small>${typeof x.k === 'number' ? x.k : ''}</small></div>`;
+    const res = b.res;
+    flash(`<div class="clash">${box(b.att, res !== 'win')}<span style="font-size:26px">⚔️</span>${box(b.def, res !== 'lose' || b.def.k === 'M' && res === 'win')}</div>
+      <b>${PIECES[b.att.k].n} attacks ${PIECES[b.def.k].n}</b><div class="mut sm-t">${res === 'win' ? 'Attacker wins' : res === 'lose' ? 'Defender holds' : 'Both fall'}</div>`, 2400);
+  }
+
+  let st, cls = '';
+  if (v.phase === 'setup') { st = v.ready[me] ? `Deployed. Waiting for ${esc(pn)}…` : 'Deploy: tap two of your pieces to swap them'; cls = v.ready[me] ? '' : 'turn'; }
+  else if (v.phase === 'play') { st = myTurn ? (ui.sel ? 'Tap a target square' : 'Your move: pick a piece') : `${esc(pn)} is moving…`; cls = myTurn ? 'turn' : ''; }
+  else { st = (v.winner === me ? '🏆 Victory! ' : '🏳️ Defeat. ') + esc(v.why); cls = v.winner === me ? 'win' : 'lose'; }
 
   let cells = '';
   for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
     const r = flip ? N - 1 - i : i, c = flip ? N - 1 - j : j, key = `${r},${c}`;
-    if (isLake(r, c)) { cells += `<div class="cl lake"></div>`; continue; }
+    if (isLake(r, c)) { cells += `<div class="sq lake"></div>`; continue; }
     const p = v.board[r][c];
-    const cls = ['cl'];
-    if (ui.sel === key) cls.push('sel');
-    if (targets.has(key)) cls.push('tg');
-    if (v.last && ((v.last.from[0] === r && v.last.from[1] === c) || (v.last.to[0] === r && v.last.to[1] === c))) cls.push('lm');
-    if (v.phase === 'setup' && zone(me).includes(r)) cls.push('zn');
-    const inner = p ? `<span class="pc o${p.o} ${p.rev ? 'rev' : ''}">${p.k == null ? '' : lbl(p.k)}</span>` : '';
-    cells += `<button class="${cls.join(' ')}" data-a="cell" data-k="${key}">${inner}</button>`;
+    const cl = ['sq'];
+    if (ui.sel === key) cl.push('sel');
+    if (targets.has(key)) cl.push('tg', p ? 'atk' : '');
+    if (v.last && ((v.last.from[0] === r && v.last.from[1] === c) || (v.last.to[0] === r && v.last.to[1] === c))) cl.push('lm');
+    if (v.phase === 'setup' && zone(me).includes(r)) cl.push('zn');
+    cells += `<button class="${cl.join(' ')}" data-a="cell" data-k="${key}">${p ? piece(p) : ''}</button>`;
   }
-  const b = v.battle;
-  const battle = b ? `<div class="mut sm-t" style="margin-top:6px">Last battle: <b class="seat${b.att.o}">${PIECES[b.att.k].n} ${lbl(b.att.k)}</b> attacked <b class="seat${b.def.o}">${PIECES[b.def.k].n} ${lbl(b.def.k)}</b>: ${b.res === 'win' ? 'attacker won' : b.res === 'lose' ? 'defender won' : 'both fell'}.</div>` : '';
-  const lostList = s => {
-    const m = {}; v.lost[s].forEach(k => (m[k] = (m[k] || 0) + 1));
-    return Object.keys(PIECES).filter(k => m[k]).map(k => `${lbl(k)}×${m[k]}`).join(' ') || '–';
-  };
+  const lost = s => v.lost[s].slice().sort((a, b) => (typeof b === 'number' ? b : 0) - (typeof a === 'number' ? a : 0)).map(k => `<span class="mini" style="background:${TEAM[s].c}">${ICONS[k]}</span>`).join('') || '<span class="mut sm-t">none yet</span>';
 
-  root.innerHTML = `
-  <style>
-    .bd{display:grid; grid-template-columns:repeat(${N},1fr); gap:2px; margin-top:10px; touch-action:manipulation}
-    .cl{aspect-ratio:1; padding:0; border-radius:4px; border:1px solid var(--line); background:var(--card); display:grid; place-items:center; min-width:0}
-    .cl.lake{background:color-mix(in srgb,var(--acc) 18%,transparent); border-color:transparent}
-    .cl.zn{background:color-mix(in srgb,var(--fg) 4%,var(--card))}
-    .cl.lm{outline:1px dashed var(--mut)}
-    .cl.sel{outline:2px solid var(--fg)} .cl.tg{background:color-mix(in srgb,var(--ok) 25%,var(--card))}
-    .pc{width:82%; height:82%; border-radius:4px; display:grid; place-items:center; font-weight:700; font-size:clamp(10px,3.4vw,16px); color:#fff}
-    .pc.o0{background:var(--p0)} .pc.o1{background:var(--p1)}
-    .pc.rev{box-shadow:inset 0 0 0 2px rgba(255,255,255,.7)}
-    .leg{font-size:12px; color:var(--mut); display:flex; flex-wrap:wrap; gap:4px 10px; margin-top:8px}
-  </style>
-  <div class="banner ${bcls}">${status}</div>
-  ${v.phase === 'setup' ? `<div class="row" style="margin-top:10px">
-      ${v.ready[me] ? `<button data-a="unready">Edit</button>` : `<button data-a="shuffle">Shuffle</button><button class="pri" data-a="ready" ${ctx.online ? '' : 'disabled'}>Ready</button>`}
-      <span class="mut sm-t">${esc(pn)}: ${v.ready[opp] ? 'ready' : 'deploying'}</span></div>` : ''}
-  ${v.phase === 'end' && me === 0 ? `<button class="pri" data-a="again" style="margin-top:10px; width:100%">Rematch</button>` : ''}
-  <div class="bd">${cells}</div>
-  ${battle}
-  <div class="leg">${Object.entries(PIECES).map(([k, p]) => `<span><b>${lbl(k)}</b> ${p.n} ×${p.c}</span>`).join('')}</div>
-  <div class="mut sm-t" style="margin-top:6px">Fallen: <span class="seat${me}">you ${lostList(me)}</span> · <span class="seat${opp}">${esc(pn)} ${lostList(opp)}</span></div>
-  ${rulesBox(`<ul>
-    <li>Each player secretly deploys 40 pieces in their 4 home rows. You see only your own ranks.</li>
-    <li>On your turn move one piece one square (no diagonals, no water). <b>Runners (2)</b> move any distance in a straight line and may attack at the end.</li>
-    <li><b>Mines ✹</b> and the <b>Banner ⚑</b> never move.</li>
-    <li>Moving onto an enemy starts a battle: both ranks are revealed, the higher rank wins, equal ranks both fall. The winner stays revealed.</li>
-    <li>Specials: the <b>Assassin (1)</b> defeats the Warlord (10) if it attacks first. Only <b>Sappers (3)</b> survive attacking a Mine; anything else is destroyed.</li>
-    <li>You may not shuttle a piece between the same two squares more than three times in a row.</li>
-    <li>Win by capturing the Banner, or when your opponent cannot move.</li></ul>`)}`;
+  root.innerHTML = `<div class="hr">
+  ${status(st, cls)}
+  ${v.phase === 'setup' ? `<div class="bar">${v.ready[me] ? '<button data-a="unready">✏️ Edit</button>' : `<button data-a="shuffle">🔀 Shuffle</button><button class="pri" data-a="ready" ${ctx.online ? '' : 'disabled'}>✔ Ready</button>`}</div>
+    <div class="mut sm-t" style="text-align:center; margin-top:6px">${esc(pn)}: ${v.ready[opp] ? '✔ ready' : 'deploying…'}</div>` : ''}
+  ${v.phase === 'end' && me === 0 ? '<div class="bar"><button class="pri big" data-a="again">⚔️ Rematch</button></div>' : ''}
+  <div class="board"><div class="grid">${cells}</div></div>
+  <div class="side"><div class="t" style="color:${TEAM[opp].c}">${esc(pn)} lost</div><div class="lost">${lost(opp)}</div>
+    <div class="t" style="color:${TEAM[me].c}; margin-top:8px">You lost</div><div class="lost">${lost(me)}</div></div>
+  <div class="legend">${Object.entries(PIECES).sort((a, b) => (isNaN(b[0]) ? -1 : +b[0]) - (isNaN(a[0]) ? -1 : +a[0])).map(([k, p]) => `<span>${ICONS[k]} ${typeof +k === 'number' && !isNaN(+k) ? `<b>${k}</b> ` : ''}${p.n} ×${p.c}</span>`).join('')}</div>
+  </div>`;
 
   delegate(root, {
     cell: el => {
@@ -197,4 +221,20 @@ export function render(root, v, ctx) {
     unready: () => ctx.send({ type: 'unready' }),
     again: () => ctx.send({ type: 'again' }),
   });
+}
+
+export function rules() {
+  return `<h2>🚩 Hidden Ranks</h2>
+  <p>Two secret armies of 40. You see only your own ranks. Capture the enemy 🚩 Banner.</p>
+  <h3>Setup</h3><ul><li>Your army starts in your 4 home rows. Tap two pieces to swap them, or 🔀 Shuffle. Hide your Banner well, maybe behind 💣 Mines.</li></ul>
+  <h3>Moving</h3><ul>
+  <li>Move one piece one square up, down, left or right. Never diagonally, never into water.</li>
+  <li>🐎 <b>Scouts (2)</b> move any distance in a straight line and can attack at the end.</li>
+  <li>💣 Mines and 🚩 the Banner never move.</li>
+  <li>You can't shuttle the same piece back and forth more than 3 times in a row.</li></ul>
+  <h3>Battle</h3><ul>
+  <li>Move onto an enemy to attack. Both ranks are revealed: the higher one wins, equal ones both fall. The winner stays revealed (white dot).</li>
+  <li>🗡️ <b>Assassin (1)</b> kills the 👑 Warlord (10) if it attacks first.</li>
+  <li>💣 <b>Mines</b> destroy any attacker except ⛏️ <b>Sappers (3)</b>, who defuse them.</li></ul>
+  <h3>Winning</h3><ul><li>Capture the 🚩 Banner, or leave your opponent with no piece that can move.</li></ul>`;
 }

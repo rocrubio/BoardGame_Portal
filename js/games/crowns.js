@@ -1,8 +1,12 @@
 // TWIN CROWNS — original 2-player card-drafting civilization duel.
 // Take cards from a shared layout over 3 ages. Win by military, by science, or on points.
-import { esc, delegate, rulesBox, openSheet, closeSheet } from '../ui.js';
+import { esc, delegate, openSheet, closeSheet, status, flash } from '../ui.js?v=3';
 
-export const meta = { id: 'crowns', name: 'Twin Crowns', icon: '♛', blurb: 'Draft cards over 3 ages, raise monuments. Win by army, science or glory.' };
+export const meta = {
+  id: 'crowns', name: 'Twin Crowns', color: '#b07cff',
+  blurb: 'Draft cards over 3 ages. Win by army, science or glory.',
+  art: `<svg viewBox="0 0 80 80"><rect width="80" height="80" fill="#2a1d3a"/>${[[22,14],[40,14],[58,14],[13,32],[31,32],[49,32],[67,32]].map(([x,y],i)=>`<rect x="${x-8}" y="${y}" width="16" height="22" rx="3" fill="${['#2f6fdb','#2e9e5b','#d0403a','#8b5a2b','#d39a12','#8a8a8a','#7d4cc2'][i]}" stroke="#0006"/>`).join('')}<path d="M24 66 l6 -10 6 6 4 -9 4 9 6 -6 6 10z" fill="#ffd166"/></svg>`,
+};
 
 /* ---------------- Data (original cards) ---------------- */
 // cost string: letters = resources (w wood, s stone, c clay, g glass, p paper), digits = coins
@@ -311,140 +315,245 @@ export function view(st, seat) {
 }
 
 /* ---------------- Render ---------------- */
-const COL = { brown: '#8b5a2b', grey: '#8a8a8a', blue: '#2f6fdb', green: '#2e9e5b', yellow: '#d39a12', red: '#d0403a', purple: '#7d4cc2' };
-const COLN = { brown: 'Raw', grey: 'Crafted', blue: 'Civic', green: 'Science', yellow: 'Trade', red: 'Military', purple: 'Guild' };
-const costTxt = c => { const s = RES.map(r => r.toUpperCase().repeat(c.r[r])).join(''); return (c.coins ? `${c.coins}$ ` : '') + s || 'free'; };
+const COL = { brown: '#8b5a2b', grey: '#7d8590', blue: '#2f6fdb', green: '#2e9e5b', yellow: '#d39a12', red: '#d0403a', purple: '#7d4cc2' };
+const COLN = { brown: 'Raw material', grey: 'Crafted good', blue: 'Civic', green: 'Science', yellow: 'Trade', red: 'Military', purple: 'Guild' };
+const RI = { w: '🪵', s: '🪨', c: '🧱', g: '🔷', p: '📜' };
+const SI = { astro: '🔭', gear: '⚙️', flask: '⚗️', quill: '🪶', lens: '🔍', abacus: '🧮', sundial: '⏳', charter: '🖋️' };
+const DI = { harvest: '🌾', masons: '🏗️', engineers: '📐', tolls: '💰', tactics: '🎯', rituals: '🔁', planners: '🗺️', charter: '🖋️', scholars: '🎓', sages: '🦉' };
+const GI = { mon: '🏛️', coins: '🪙', raw: '🪵', blue: '🟦', green: '🟩', yellow: '🟨', red: '🟥' };
+
+const costChips = c => {
+  const out = []; if (c.coins) out.push(`<i class="cc coin">${c.coins}</i>`);
+  for (const r of RES) for (let k = 0; k < c.r[r]; k++) out.push(`<i class="cc">${RI[r]}</i>`);
+  return out.join('');
+};
+function effIcons(e) {
+  const t = [];
+  if (e.p) t.push([...e.p].map(r => RI[r]).join(''));
+  if (e.any) t.push([...e.any].map(r => RI[r]).join('<s>/</s>'));
+  if (e.tr) t.push(`${[...e.tr].map(r => RI[r]).join('')}<b class="pr">=1🪙</b>`);
+  if (e.sci) t.push(`<span class="sci">${SI[e.sci]}</span>`);
+  if (e.sh) t.push('🛡️'.repeat(e.sh));
+  if (e.$) t.push(`<b class="coinb">${e.$}</b>`);
+  if (e.per) t.push(`<b class="coinb">${e.per.$}</b>/<i class="sq" style="background:${COL[e.per.col]}"></i>`);
+  if (e.guild) t.push(`<span class="sci">${GI[e.guild]}</span>`);
+  if (e.oppLose) t.push(`<b class="neg">−${e.oppLose}🪙</b>`);
+  if (e.destroy) t.push(`✖<i class="sq" style="background:${COL[e.destroy]}"></i>`);
+  if (e.revive) t.push('♻️');
+  if (e.again) t.push('⟳');
+  return t.join(' ');
+}
+const vpBadge = e => (e.vp ? `<b class="vp">${e.vp}</b>` : '');
+function cardFace(c, { big = false, cost = null } = {}) {
+  return `<div class="cardf ${big ? 'big' : ''}" style="--cc:${COL[c.col]}">
+    <div class="cost">${costChips(c.cost)}</div>
+    ${c.e.fr ? `<div class="chainin" title="Free with ${c.e.fr}">🔗</div>` : ''}
+    <div class="eff">${effIcons(c.e)}</div>${vpBadge(c.e)}
+    <div class="nm">${esc(c.n)}</div>
+    ${cost ? `<div class="tag ${cost.ok ? '' : 'no'}">${cost.txt}</div>` : ''}
+  </div>`;
+}
+function monFace(m, { built = false, dim = false } = {}) {
+  return `<div class="monf ${built ? 'built' : ''} ${dim ? 'dim' : ''}"><div class="cost">${costChips(m.cost)}</div>
+    <div class="meff">${effIcons(m.e)}${vpBadge(m.e)}</div><div class="nm">${esc(m.n)}${built ? ' ✓' : ''}</div></div>`;
+}
 function effTxt(e) {
   const t = [];
-  if (e.p) t.push(`Produces ${[...e.p].map(r => RES_N[r]).join(' + ')}`);
-  if (e.any) t.push(`Produces one of ${[...e.any].map(r => RES_N[r]).join('/')} each turn`);
-  if (e.tr) t.push(`Buy ${[...e.tr].map(r => RES_N[r]).join('/')} for 1 coin`);
-  if (e.sci) t.push(`Science ${SYM[e.sci]} ${e.sci}`);
-  if (e.sh) t.push(`${e.sh} shield${e.sh > 1 ? 's' : ''}`);
-  if (e.$) t.push(`+${e.$} coins`);
-  if (e.per) t.push(`+${e.per.$} coin per ${COLN[e.per.col]} card you own`);
-  if (e.guild) t.push({ mon: '2 VP per monument in the city with most', coins: '1 VP per 3 coins in the richest city', raw: 'Coin now + 1 VP per Raw/Crafted card in the city with most' }[e.guild] || `Coin now + 1 VP per ${COLN[e.guild]} card in the city with most`);
-  if (e.oppLose) t.push(`Rival loses ${e.oppLose} coins`);
-  if (e.destroy) t.push(`Destroy a rival ${COLN[e.destroy]} card`);
-  if (e.revive) t.push('Build a discarded card for free');
-  if (e.again) t.push('Take another turn');
-  if (e.vp) t.push(`${e.vp} VP`);
-  if (e.fr) t.push(`Free if you own the “${e.fr}” chain`);
-  if (e.ch) t.push(`Gives chain “${e.ch}”`);
-  return t.join(' · ');
+  if (e.p) t.push(`Produces ${[...e.p].map(r => RI[r] + ' ' + RES_N[r]).join(' + ')} every turn`);
+  if (e.any) t.push(`Produces one of ${[...e.any].map(r => RI[r]).join(' / ')} every turn`);
+  if (e.tr) t.push(`Buy ${[...e.tr].map(r => RI[r]).join(' ')} from the bank for 1🪙 each`);
+  if (e.sci) t.push(`Science symbol ${SI[e.sci]}`);
+  if (e.sh) t.push(`${'🛡️'.repeat(e.sh)} military`);
+  if (e.$) t.push(`+${e.$} 🪙 now`);
+  if (e.per) t.push(`+${e.per.$} 🪙 per ${COLN[e.per.col]} card you own`);
+  if (e.guild) t.push({ mon: '2 ⭐ per monument in the city with the most', coins: '1 ⭐ per 3🪙 in the richest city', raw: '🪙 now + 1 ⭐ per Raw/Crafted card in the city with the most' }[e.guild] || `🪙 now + 1 ⭐ per ${COLN[e.guild]} card in the city with the most`);
+  if (e.oppLose) t.push(`Rival loses ${e.oppLose} 🪙`);
+  if (e.destroy) t.push(`Destroy one rival ${COLN[e.destroy]} card`);
+  if (e.revive) t.push('Build any discarded card for free');
+  if (e.again) t.push('⟳ Play another turn');
+  if (e.vp) t.push(`${e.vp} ⭐`);
+  if (e.fr) t.push(`🔗 Free if you own the card with chain “${e.fr}”`);
+  if (e.ch) t.push(`Gives chain “${e.ch}” for a later card`);
+  return t.map(x => `<li>${x}</li>`).join('');
 }
-const ui = { tab: 0 };
 
-function playerPanel(v, s, name, me) {
+const CSS = `
+.tc .opp,.tc .mine{padding:10px; border-radius:16px; background:#ffffff08; border:1px solid #ffffff14; margin-top:10px}
+.tc .mine{border-color:#ffffff26}
+.tc .pb-h{display:flex; align-items:center; gap:8px} .tc .pb-h b{font-size:15px}
+.tc .coins{margin-left:auto; display:flex; align-items:center; gap:4px; font-weight:800; font-size:16px}
+.tc .vpl{font-size:12px; color:var(--mut); font-weight:600}
+.tc .res{display:flex; gap:4px; flex-wrap:wrap; margin-top:7px}
+.tc .res span{display:flex; align-items:center; gap:2px; padding:2px 6px; border-radius:8px; background:#0006; font-size:12px; font-weight:700}
+.tc .res span.z{opacity:.35}
+.tc .stacks{display:flex; gap:3px; margin-top:7px; align-items:flex-end; flex-wrap:wrap}
+.tc .stk{min-width:20px; height:22px; border-radius:5px; color:#fff; font-size:11px; font-weight:800; display:grid; place-items:center; padding:0 4px; box-shadow:0 2px 0 #0007}
+.tc .scis{display:flex; gap:2px; margin-left:auto; font-size:16px}
+.tc .scis span{position:relative} .tc .scis sup{position:absolute; right:-4px; top:-4px; font-size:9px; background:#fff; color:#000; border-radius:6px; padding:0 3px}
+.tc .mons{display:flex; gap:6px; margin-top:8px; overflow-x:auto; padding-bottom:2px}
+.tc .monf{flex:none; width:108px; border-radius:10px; padding:5px 6px; background:linear-gradient(135deg,#4a3b14,#2b220c); border:1px solid #8a6d2a; position:relative; cursor:pointer}
+.tc .monf.built{background:linear-gradient(135deg,#d9a93a,#8a6d2a); border-color:#ffd166; box-shadow:0 0 10px #ffd16655; color:#1a1405}
+.tc .monf.dim{opacity:.55}
+.tc .monf .cost{display:flex; gap:1px; flex-wrap:wrap; min-height:16px}
+.tc .monf .meff{font-size:15px; margin-top:2px; display:flex; gap:4px; align-items:center; flex-wrap:wrap; min-height:22px}
+.tc .monf .nm{font-size:10px; font-weight:700; margin-top:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.tc .discs{display:flex; gap:6px; justify-content:center; margin-top:10px; flex-wrap:wrap}
+.tc .disc{width:38px; height:38px; border-radius:50%; display:grid; place-items:center; font-size:19px; background:radial-gradient(circle at 35% 30%,#5fd39a,#1e7a4c); border:2px solid #9fe8c4; box-shadow:0 3px 8px #0007; padding:0}
+.tc .disc.sm{width:26px; height:26px; font-size:13px; border-width:1px}
+.tc .mil{margin-top:12px; position:relative}
+.tc .track{display:flex; gap:2px}
+.tc .track i{flex:1; height:22px; border-radius:4px; background:#2a2230; position:relative}
+.tc .track i.z3{background:#3d2f20} .tc .track i.z6{background:#4a2a22} .tc .track i.end{background:#5c1f1f}
+.tc .track i.c{background:#555}
+.tc .pawn{position:absolute; top:-6px; width:calc(100%/17); display:grid; place-items:center; font-size:22px; transition:left .4s cubic-bezier(.3,1.4,.5,1); filter:drop-shadow(0 2px 3px #000)}
+.tc .loot{position:absolute; top:24px; font-size:10px; font-weight:800; color:#ffd166; width:calc(100%/17); text-align:center}
+.tc .caps{display:flex; justify-content:space-between; font-size:11px; color:var(--mut); margin-top:14px}
+.tc .stage{margin-top:12px; overflow:hidden; display:flex; justify-content:center}
+.tc .pyr{position:relative; transform-origin:top center}
+.tc .slot{position:absolute; width:60px; height:84px; padding:0; border:0; background:none; border-radius:9px}
+.tc .slot.fr{filter:drop-shadow(0 0 6px #fff8)}
+.tc .slot.fr .cardf{outline:2px solid #fff}
+.tc .back{width:60px; height:84px; border-radius:9px; background:repeating-linear-gradient(45deg,#3b2a52 0 6px,#2c1f3e 6px 12px); border:2px solid #6b5291; display:grid; place-items:center; color:#b9a3dc; font-weight:800; font-size:13px; box-shadow:0 3px 6px #0008}
+.tc .cardf{width:60px; height:84px; border-radius:9px; position:relative; overflow:hidden; text-align:left;
+  background:linear-gradient(180deg,var(--cc) 0%, color-mix(in srgb,var(--cc) 55%,#000) 100%); border:1px solid #0008; box-shadow:0 3px 6px #0008; color:#fff}
+.tc .cardf .cost{position:absolute; left:2px; top:2px; display:flex; flex-direction:column; gap:1px}
+.tc .cc{font-style:normal; width:15px; height:15px; border-radius:50%; background:#fffffff0; display:grid; place-items:center; font-size:9px; color:#000; font-weight:800}
+.tc .cc.coin{background:#ffd166}
+.tc .cardf .eff{position:absolute; left:16px; right:2px; top:14px; text-align:center; font-size:15px; line-height:1.15; word-break:break-all}
+.tc .cardf .eff s{text-decoration:none; opacity:.6; font-size:10px}
+.tc .sci{font-size:22px} .tc .pr{font-size:9px; display:block}
+.tc .coinb{display:inline-grid; place-items:center; width:20px; height:20px; border-radius:50%; background:#ffd166; color:#4a3500; font-size:11px; font-weight:900}
+.tc .neg{font-size:11px; color:#ffb3b3}
+.tc .sq{display:inline-block; width:11px; height:11px; border-radius:2px; border:1px solid #fff8; vertical-align:middle}
+.tc .vp{position:absolute; right:3px; top:3px; width:18px; height:18px; border-radius:50%; background:#fff; color:#2f6fdb; font-size:10px; font-weight:900; display:grid; place-items:center; box-shadow:0 0 0 2px #2f6fdb}
+.tc .monf .vp{position:static; width:18px; height:18px}
+.tc .chainin{position:absolute; right:2px; bottom:15px; font-size:9px}
+.tc .cardf .nm{position:absolute; left:0; right:0; bottom:0; background:#0009; font-size:8px; font-weight:700; padding:2px 3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:center}
+.tc .cardf .tag{position:absolute; right:-1px; bottom:14px; background:#fff; color:#000; font-size:10px; font-weight:900; padding:1px 4px; border-radius:6px 0 0 6px}
+.tc .cardf .tag.no{background:#ff5d5d; color:#fff}
+.tc .cardf.big{width:150px; height:210px; border-radius:16px; margin:0 auto}
+.tc .cardf.big .cc{width:26px; height:26px; font-size:15px}
+.tc .cardf.big .cost{left:6px; top:6px; gap:3px}
+.tc .cardf.big .eff{left:36px; top:40px; font-size:34px} .tc .cardf.big .sci{font-size:54px} .tc .cardf.big .coinb{width:40px; height:40px; font-size:20px}
+.tc .cardf.big .vp{width:34px; height:34px; font-size:17px; right:8px; top:8px; box-shadow:0 0 0 3px #2f6fdb}
+.tc .cardf.big .nm{font-size:14px; padding:6px}
+.tc .cardf.big .chainin{font-size:16px; bottom:34px; right:8px}
+.tc .draft{display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-top:12px}
+.tc .draft button{padding:0; border:0; background:none} .tc .draft .monf{width:100%; padding:10px} .tc .draft .monf .meff{font-size:22px} .tc .draft .monf .nm{font-size:13px}
+.tc .choices{display:flex; gap:8px; flex-wrap:wrap; justify-content:center; margin-top:10px}
+.tc .acts{display:flex; flex-direction:column; gap:8px; margin-top:14px}
+.tc .acts button{display:flex; align-items:center; gap:10px; text-align:left}
+.tc .sc{width:100%; border-collapse:collapse; margin-top:10px; font-size:14px}
+.tc .sc td,.tc .sc th{padding:6px; border-bottom:1px solid #ffffff14; text-align:center} .tc .sc td:first-child{text-align:left}
+.tc .tr-row{display:flex; justify-content:center; gap:10px; font-size:12px; color:var(--mut); margin-top:6px; flex-wrap:wrap}
+`;
+function ensureStyle() { if (!document.getElementById('tc-css')) { const s = document.createElement('style'); s.id = 'tc-css'; s.textContent = CSS; document.head.appendChild(s); } }
+
+function board(v, s, name, me) {
   const P = v.pl[s], fx = fixedProd(P), ch = choices(P);
-  const counts = Object.keys(COL).map(k => { const n = cnt(P, k); return n ? `<span class="cc" style="background:${COL[k]}">${n}</span>` : ''; }).join('');
-  return `<div class="pp ${me ? 'me' : ''}">
-    <div class="row"><b class="seat${s} grow">${esc(name)}${me ? ' (you)' : ''}</b><span>🪙 <b>${P.coins}</b></span><span class="mut">VP≈${v.live[s].total}</span></div>
-    <div class="row sm-t">${RES.map(r => `<span class="rs r-${r}">${r.toUpperCase()}${fx[r]}</span>`).join('')}${ch.map(x => `<span class="rs">${x.toUpperCase().split('').join('/')}</span>`).join('')}</div>
-    <div class="row sm-t">${counts}<span class="grow"></span>${Object.entries(P.sci).map(([k, n]) => `<span title="${k}">${SYM[k]}${n > 1 ? '²' : ''}</span>`).join('')}${P.disc.includes('charter') ? SYM.charter : ''}</div>
-    <div class="sm-t mut">${P.mons.map(m => `<span class="${m.built ? '' : 'unb'}" data-a="mon" data-m="${m.id}">${m.built ? '▲' : '△'} ${MON[m.id].n}</span>`).join(' · ')}${P.disc.length ? ' · ' + P.disc.map(d => `<b data-a="dsc" data-d="${d}">${DISC[d][0]}</b>`).join(', ') : ''}</div>
+  const stacks = Object.keys(COL).map(k => { const n = cnt(P, k); return n ? `<span class="stk" style="background:${COL[k]}">${n}</span>` : ''; }).join('');
+  const scis = Object.entries(P.sci).map(([k, n]) => `<span>${SI[k]}${n > 1 ? '<sup>2</sup>' : ''}</span>`).join('') + (P.disc.includes('charter') ? `<span>${SI.charter}</span>` : '');
+  return `<div class="${me ? 'mine' : 'opp'}">
+    <div class="pb-h"><b class="seat${s}">${esc(name)}</b><span class="vpl">⭐ ${v.live[s].total}</span>${P.disc.map(d => `<button class="disc sm" data-a="dsc" data-d="${d}">${DI[d]}</button>`).join('')}<span class="coins">🪙 ${P.coins}</span></div>
+    <div class="res">${RES.map(r => `<span class="${fx[r] ? '' : 'z'}">${RI[r]}${fx[r]}</span>`).join('')}${ch.map(x => `<span>${[...x].map(r => RI[r]).join('/')}</span>`).join('')}</div>
+    <div class="stacks">${stacks || '<span class="mut sm-t">no cards yet</span>'}<span class="scis">${scis}</span></div>
+    <div class="mons">${P.mons.map(m => `<div data-a="mon" data-m="${m.id}">${monFace(MON[m.id], { built: m.built })}</div>`).join('')}</div>
   </div>`;
 }
 
 export function render(root, v, ctx) {
+  ensureStyle();
   const me = ctx.seat, opp = 1 - me, pn = ctx.names[opp];
   const q = v.q[0];
   const myTurn = v.phase === 'play' && !q && v.turn === me;
-  let status;
-  if (v.phase === 'draft') status = v.draft.order[v.draft.step] === me ? 'Draft: pick a monument.' : `${esc(pn)} is picking a monument…`;
-  else if (v.phase === 'end') status = (v.winner === me ? 'You win! ' : 'You lose. ') + esc(v.why);
-  else if (q) status = q.seat === me ? ({ disc: 'Choose a discovery.', destroy: 'Choose a rival card to destroy.', revive: 'Choose a discarded card to build.', start: `Choose who starts Age ${v.age + 1}.` })[q.type] : `${esc(pn)} is deciding…`;
-  else status = myTurn ? `Age ${v.age}: your turn. Tap a highlighted card.` : `Age ${v.age}: ${esc(pn)}'s turn…`;
-  const bcls = v.phase === 'end' ? (v.winner === me ? 'win' : 'lose') : (myTurn || q?.seat === me || (v.phase === 'draft' && v.draft.order[v.draft.step] === me)) ? 'turn' : '';
+  const myDraft = v.phase === 'draft' && v.draft.order[v.draft.step] === me;
+  let st, cls = '';
+  if (v.phase === 'draft') { st = myDraft ? 'Pick a monument for your city' : `${esc(pn)} is picking a monument…`; cls = myDraft ? 'turn' : ''; }
+  else if (v.phase === 'end') { st = (v.winner === me ? '👑 You win! ' : '🏳️ You lose. ') + esc(v.why); cls = v.winner === me ? 'win' : 'lose'; }
+  else if (q) { st = q.seat === me ? ({ disc: '🧪 Pair! Choose a discovery', destroy: '🔥 Choose a rival card to destroy', revive: '♻️ Choose a discarded card to build', start: `Choose who starts Age ${v.age + 1}` })[q.type] : `${esc(pn)} is deciding…`; cls = q.seat === me ? 'turn' : ''; }
+  else { st = myTurn ? `Age ${['I', 'II', 'III'][v.age - 1]}: your turn, tap a glowing card` : `Age ${['I', 'II', 'III'][v.age - 1]}: ${esc(pn)}'s turn…`; cls = myTurn ? 'turn' : ''; }
 
-  // military track: positive favours seat 0; show from my perspective (my side left)
-  const cells = []; for (let k = -MIL_WIN; k <= MIL_WIN; k++) cells.push(k);
+  // military (my side on the left)
   const pawn = me === 0 ? v.mil : -v.mil;
-  const mil = `<div class="mil">${cells.map(k => `<span class="mc ${k === pawn ? 'on' : ''} ${Math.abs(k) === 3 || Math.abs(k) === 6 ? 'lt' : ''} ${Math.abs(k) === MIL_WIN ? 'end' : ''}"></span>`).join('')}</div>
-    <div class="row sm-t mut" style="justify-content:space-between"><span>◀ your capital</span><span>⚔ military</span><span>${esc(pn)}'s capital ▶</span></div>`;
+  const loots = [];
+  for (const [at, amt] of [[3, 2], [6, 4]]) {
+    // loot on my rival's side (right) is taken from them when pawn reaches +at; on my side from me
+    const rivalKey = `${opp}-${at}`, myKey = `${me}-${at}`;
+    if (!v.loot[rivalKey]) loots.push([at, amt]);
+    if (!v.loot[myKey]) loots.push([-at, amt]);
+  }
+  const mil = `<div class="mil"><div class="track">${Array.from({ length: 17 }, (_, k) => k - 8).map(k => `<i class="${k === 0 ? 'c' : Math.abs(k) === 8 ? 'end' : Math.abs(k) >= 6 ? 'z6' : Math.abs(k) >= 3 ? 'z3' : ''}"></i>`).join('')}</div>
+    <div class="pawn" style="left:calc(${pawn + 8} * 100% / 17)">⚔️</div>
+    ${loots.map(([k, a]) => `<div class="loot" style="left:calc(${k + 8} * 100% / 17)">−${a}</div>`).join('')}
+    <div class="caps"><span>🏰 you</span><span>${esc(pn)} 🏰</span></div></div>`;
 
   let main = '';
   if (v.phase === 'draft') {
-    main = `<div class="gridlist" style="margin-top:12px">${v.draft.pool.map(id => `<button class="mcard" data-a="pick" data-m="${id}" ${v.draft.order[v.draft.step] === me ? '' : 'disabled'}><b>${MON[id].n}</b><div class="sm-t mut">${costTxt(MON[id].cost)}</div><div class="sm-t">${effTxt(MON[id].e)}</div></button>`).join('')}</div>`;
+    main = `<div class="draft">${v.draft.pool.map(id => `<button data-a="pick" data-m="${id}" ${myDraft ? '' : 'disabled'}>${monFace(MON[id])}</button>`).join('')}</div>
+      <div class="mut sm-t" style="text-align:center; margin-top:8px">Each player drafts 4 monuments. Tap a monument in a city to see what it does.</div>`;
   } else {
-    const W = 54, H = 64, DY = 30;
-    const maxN = Math.max(...ROWS[v.age]);
-    const rows = ROWS[v.age].length;
-    main = `<div class="stw"><div class="st" style="width:${maxN * (W + 4)}px; height:${(rows - 1) * DY + H}px">${v.struct.map(s => {
+    const W = 60, H = 84, GAP = 4, DY = 38;
+    const rowsN = ROWS[v.age], maxN = Math.max(...rowsN);
+    const PW = maxN * (W + GAP), PH = (rowsN.length - 1) * DY + H;
+    const avail = Math.min((root.clientWidth || 360), 540);
+    const sc = Math.min(1.25, avail / PW);
+    const slots = v.struct.map(s => {
       if (s.taken) return '';
-      const left = (s.x + (maxN - 1) / 2) * (W + 4);
-      if (!s.up) return `<div class="cd dn" style="left:${left}px; top:${s.r * DY}px; z-index:${s.r}">${['I', 'II', 'III'][v.age - 1]}</div>`;
-      const c = CARDS[s.id]; const aff = s.cost && s.cost.total <= v.pl[me].coins;
-      return `<button class="cd ${s.free ? 'fr' : ''}" data-a="card" data-i="${s.i}" style="left:${left}px; top:${s.r * DY}px; z-index:${s.r}; border-top:6px solid ${COL[c.col]}">
-        <span class="cn">${esc(c.n)}</span>${s.free ? `<span class="ck ${aff ? '' : 'no'}">${s.cost.chain ? '⛓' : s.cost.total + '$'}</span>` : ''}</button>`;
-    }).join('')}</div></div>`;
+      const left = (s.x + (maxN - 1) / 2) * (W + GAP), top = s.r * DY;
+      if (!s.up) return `<div class="slot" style="left:${left}px; top:${top}px; z-index:${s.r}"><div class="back">${['I', 'II', 'III'][v.age - 1]}</div></div>`;
+      const c = CARDS[s.id];
+      const cost = s.free ? { ok: s.cost.total <= v.pl[me].coins, txt: s.cost.chain ? '🔗' : s.cost.total ? s.cost.total + '🪙' : 'free' } : null;
+      return `<button class="slot ${s.free ? 'fr' : ''}" data-a="card" data-i="${s.i}" style="left:${left}px; top:${top}px; z-index:${s.r}">${cardFace(c, { cost })}</button>`;
+    }).join('');
+    main = `<div class="stage" style="height:${PH * sc + 4}px"><div class="pyr" style="width:${PW}px; height:${PH}px; transform:scale(${sc})">${slots}</div></div>`;
   }
 
   let choose = '';
   if (q && q.seat === me) {
-    if (q.type === 'disc') choose = v.tokens.map(d => `<button data-a="ch" data-v="${d}"><b>${DISC[d][0]}</b><div class="sm-t mut">${DISC[d][1]}</div></button>`).join('');
-    if (q.type === 'destroy') choose = v.pl[opp].cards.filter(i => CARDS[i].col === q.col).map(i => `<button data-a="ch" data-v="${i}">${CARDS[i].n}</button>`).join('');
-    if (q.type === 'revive') choose = v.discard.map(i => `<button data-a="ch" data-v="${i}" style="border-left:5px solid ${COL[CARDS[i].col]}">${CARDS[i].n}<div class="sm-t mut">${effTxt(CARDS[i].e)}</div></button>`).join('');
-    if (q.type === 'start') choose = `<button data-a="ch" data-v="${me}">I start</button><button data-a="ch" data-v="${opp}">${esc(pn)} starts</button>`;
-    choose = `<div class="gridlist" style="margin-top:10px">${choose}</div>`;
+    if (q.type === 'disc') choose = v.tokens.map(d => `<button class="disc" data-a="ch" data-v="${d}" title="${DISC[d][0]}">${DI[d]}</button>`).join('') + `<div class="mut sm-t" style="width:100%; text-align:center">Tap ⓘ tokens above to read them first</div>`;
+    if (q.type === 'destroy') choose = v.pl[opp].cards.filter(i => CARDS[i].col === q.col).map(i => `<button data-a="ch" data-v="${i}" style="padding:0;border:0;background:none">${cardFace(CARDS[i])}</button>`).join('');
+    if (q.type === 'revive') choose = v.discard.map(i => `<button data-a="ch" data-v="${i}" style="padding:0;border:0;background:none">${cardFace(CARDS[i])}</button>`).join('');
+    if (q.type === 'start') choose = `<button class="pri" data-a="ch" data-v="${me}">I start</button><button data-a="ch" data-v="${opp}">${esc(pn)} starts</button>`;
+    choose = `<div class="choices">${choose}</div>`;
   }
 
   const end = v.phase === 'end' && v.scores ? `<table class="sc"><tr><th></th><th class="seat${me}">You</th><th class="seat${opp}">${esc(pn)}</th></tr>
-    ${['cards', 'mons', 'disc', 'mil', 'coins', 'guild', 'total'].map(k => `<tr><td>${{ cards: 'Cards', mons: 'Monuments', disc: 'Discoveries', mil: 'Military', coins: 'Coins', guild: 'Guilds', total: '<b>Total</b>' }[k]}</td><td>${v.scores[me][k]}</td><td>${v.scores[opp][k]}</td></tr>`).join('')}</table>
-    ${me === 0 ? '<button class="pri" data-a="again" style="width:100%; margin-top:8px">Rematch</button>' : ''}` : '';
+    ${[['cards', '🃏 Cards'], ['mons', '🏛️ Monuments'], ['disc', '🧪 Discoveries'], ['mil', '⚔️ Military'], ['coins', '🪙 Coins'], ['guild', '🟪 Guilds'], ['total', '⭐ Total']].map(([k, l]) => `<tr><td>${l}</td><td>${v.scores[me][k]}</td><td>${v.scores[opp][k]}</td></tr>`).join('')}</table>
+    ${me === 0 ? '<div class="btnbar"><button class="pri big" data-a="again">👑 Rematch</button></div>' : ''}` : '';
 
-  root.innerHTML = `
-  <style>
-    .pp{border:1px solid var(--line); border-radius:8px; padding:8px; background:var(--card); margin-top:8px}
-    .pp .row{gap:6px; margin-top:3px}
-    .rs{border:1px solid var(--line); border-radius:4px; padding:0 4px; font-family:ui-monospace,monospace; font-size:11px}
-    .cc{color:#fff; border-radius:4px; padding:0 5px; font-size:11px}
-    .unb{opacity:.7} [data-a=mon],[data-a=dsc]{cursor:pointer}
-    .mil{display:flex; gap:2px; margin-top:10px} .mc{flex:1; height:12px; background:var(--line); border-radius:2px}
-    .mc.lt{background:color-mix(in srgb,var(--warn) 45%,var(--line))} .mc.end{background:color-mix(in srgb,var(--bad) 45%,var(--line))} .mc.on{background:var(--fg)}
-    .stw{overflow-x:auto; margin-top:12px; padding-bottom:4px} .st{position:relative; margin:0 auto}
-    .cd{position:absolute; width:54px; height:64px; padding:3px; border-radius:6px; font-size:9.5px; line-height:1.15; text-align:left; display:flex; flex-direction:column; justify-content:space-between; background:var(--card); box-shadow:0 1px 2px rgba(0,0,0,.15)}
-    .cd.dn{background:repeating-linear-gradient(45deg,var(--line) 0 4px,var(--card) 4px 8px); display:grid; place-items:center; color:var(--mut); font-weight:600; border:1px solid var(--line)}
-    .cd:not(.fr){opacity:.75} .cd.fr{outline:2px solid var(--fg)}
-    .ck{font-weight:700; font-size:11px; align-self:flex-end} .ck.no{color:var(--bad)}
-    .mcard{text-align:left}
-    .sc{width:100%; border-collapse:collapse; margin-top:12px} .sc td,.sc th{padding:4px; border-bottom:1px solid var(--line); text-align:right} .sc td:first-child{text-align:left}
-    .disc{display:flex; gap:6px; flex-wrap:wrap; margin-top:8px}
-  </style>
-  <div class="banner ${bcls}">${status}</div>
+  if (v.phase === 'end') {
+    const key = 'tc-end-' + v.why + v.winner;
+    if (ui.lastEnd !== key) { ui.lastEnd = key; flash(`<div style="font-size:54px">${v.winner === me ? '👑' : '🏳️'}</div><h2>${v.winner === me ? 'Victory' : 'Defeat'}</h2><div class="mut">${esc(v.why)}</div>`, 3500); }
+  } else ui.lastEnd = null;
+
+  root.innerHTML = `<div class="tc">
+  ${status(st, cls)}
   ${choose}${end}
-  ${playerPanel(v, opp, pn, false)}
-  ${mil}
-  ${v.phase !== 'draft' ? `<div class="disc">${v.tokens.map(d => `<span class="pill" data-a="dsc" data-d="${d}">${DISC[d][0]}</span>`).join('')}</div>` : ''}
+  ${board(v, opp, pn, false)}
+  ${v.phase !== 'draft' ? mil : ''}
+  ${v.phase !== 'draft' ? `<div class="discs">${v.tokens.map(d => `<button class="disc" data-a="dsc" data-d="${d}">${DI[d]}</button>`).join('')}</div>` : ''}
   ${main}
-  ${playerPanel(v, me, ctx.names[me], true)}
-  <div class="sm-t mut" style="margin-top:6px">Buy prices for you: ${RES.map(r => `${r.toUpperCase()} ${v.prices[r]}`).join(' · ')} · Discard = ${v.sell} coins</div>
-  <div class="mut sm-t" style="margin-top:8px">${v.log.map(esc).join('<br>')}</div>
-  ${rulesBox(`<ul>
-    <li><b>Start:</b> draft 4 monuments each (picks go A, B, B, A, then B, A, A, B). You start with 6 coins.</li>
-    <li><b>3 ages:</b> cards are laid out in overlapping rows. On your turn take one card that isn't covered (outlined) and either <b>build</b> it (pay its cost), <b>discard</b> it for 2 coins + 1 per Trade card you own, or use it to <b>raise one of your monuments</b>.</li>
-    <li><b>Costs:</b> your Raw/Crafted cards produce resources each turn (they are never used up). Buy missing ones for 2 coins + 1 per copy your rival produces. Trade cards can fix the price at 1. If you own the card that gives a chain tag, the matching card is free.</li>
-    <li><b>Military:</b> shields push the marker toward your rival's capital. Passing marks 3 and 6 makes them lose coins. Reaching the end wins instantly.</li>
-    <li><b>Science:</b> collect 6 different symbols to win instantly. Getting a second copy of a symbol lets you take a discovery.</li>
-    <li>After an age, the player behind on military chooses who starts the next one.</li>
-    <li><b>Otherwise</b> after Age III the most VP wins: cards + monuments + discoveries + military (2/4/8) + 1 per 3 coins + guilds. Ties go to whoever has more Civic VP.</li></ul>`)}`;
+  ${board(v, me, ctx.names[me], true)}
+  ${v.phase === 'play' ? `<div class="tr-row"><span>Your buy prices:</span>${RES.map(r => `<span>${RI[r]} ${v.prices[r]}🪙</span>`).join('')}<span>· discard ${v.sell}🪙</span></div>` : ''}
+  </div>`;
 
   delegate(root, {
     pick: el => ctx.send({ type: 'pick', mon: +el.dataset.m }),
     ch: el => ctx.send({ type: 'choose', v: isNaN(+el.dataset.v) ? el.dataset.v : +el.dataset.v }),
     again: () => ctx.send({ type: 'again' }),
-    mon: el => { const m = MON[+el.dataset.m]; openSheet(`<h2>${m.n}</h2><div class="mut">Monument · cost ${costTxt(m.cost)}</div><p>${effTxt(m.e)}</p>`); },
-    dsc: el => { const d = DISC[el.dataset.d]; openSheet(`<h2>${d[0]}</h2><p>${d[1]}</p>`); },
+    mon: el => { const m = MON[+el.dataset.m]; openSheet(`<div class="tc">${monFace(m)}</div><h2 style="margin-top:12px">${m.n}</h2><div class="mut sm-t">Monument · cost ${costChips(m.cost) ? '' : 'free'}</div><div class="tc"><div class="res">${costChips(m.cost)}</div></div><ul>${effTxt(m.e)}</ul>`); },
+    dsc: el => { const d = el.dataset.d; openSheet(`<div style="text-align:center"><div class="tc"><span class="disc" style="margin:0 auto; width:64px; height:64px; font-size:32px">${DI[d]}</span></div><h2 style="margin-top:10px">${DISC[d][0]}</h2><p>${DISC[d][1]}</p></div>`); },
     card: el => {
       const s = v.struct[+el.dataset.i], c = CARDS[s.id];
-      const can = myTurn && s.free;
-      const P = v.pl[me];
-      const mons = P.mons.filter(m => !m.built).map(m => { const mc = v.monCosts[m.id]; return `<button data-x="mon" data-m="${m.id}" ${can && mc.total <= P.coins ? '' : 'disabled'}>Raise ${MON[m.id].n}: ${mc.total} coins<div class="sm-t mut">${effTxt(MON[m.id].e)}</div></button>`; }).join('');
-      openSheet(`<div style="border-left:6px solid ${COL[c.col]}; padding-left:10px"><h2>${c.n}</h2><div class="mut sm-t">${COLN[c.col]} · Age ${c.age} · cost ${costTxt(c.cost)}</div><p>${effTxt(c.e)}</p></div>
-        ${can ? `<div class="stack">
-          <button class="pri" data-x="build" ${s.cost.total <= P.coins ? '' : 'disabled'} style="width:100%">Build: ${s.cost.chain ? 'free (chain)' : s.cost.total + ' coins'}${s.cost.trade ? ` (${s.cost.trade} for trade)` : ''}</button>
-          <button data-x="sell" style="width:100%">Discard for ${v.sell} coins</button>
-          ${mons}</div>` : `<p class="mut sm-t">${s.free ? 'Not your turn.' : 'Covered: take the cards on top first.'}</p>`}`, sh => {
+      const can = myTurn && s.free, P = v.pl[me];
+      const mons = P.mons.filter(m => !m.built).map(m => { const mc = v.monCosts[m.id]; return `<button data-x="mon" data-m="${m.id}" ${can && mc.total <= P.coins ? '' : 'disabled'}>🏛️ <span class="grow">Raise <b>${MON[m.id].n}</b><br><span class="mut sm-t">${effIcons(MON[m.id].e)}</span></span><b>${mc.total}🪙</b></button>`; }).join('');
+      openSheet(`<div class="tc">${cardFace(c, { big: true })}
+        <div style="text-align:center; margin-top:8px"><span class="pill" style="background:${COL[c.col]}; color:#fff; border:0">${COLN[c.col]}</span></div>
+        <ul style="font-size:14px">${effTxt(c.e)}</ul>
+        ${can ? `<div class="acts">
+          <button class="pri" data-x="build" ${s.cost.total <= P.coins ? '' : 'disabled'}>🔨 <span class="grow">Build</span><b>${s.cost.chain ? '🔗 free' : s.cost.total ? s.cost.total + '🪙' : 'free'}</b></button>
+          <button data-x="sell">💰 <span class="grow">Discard for coins</span><b>+${v.sell}🪙</b></button>
+          ${mons}</div>` : `<p class="mut" style="text-align:center">${s.free ? 'Wait for your turn.' : 'Covered: take the cards on top first.'}</p>`}</div>`, sh => {
         sh.querySelectorAll('[data-x]').forEach(b => b.onclick = () => {
           const x = b.dataset.x; closeSheet();
           if (x === 'build') ctx.send({ type: 'build', slot: s.i });
@@ -454,4 +563,25 @@ export function render(root, v, ctx) {
       });
     },
   });
+}
+const ui = { lastEnd: null };
+
+export function rules() {
+  return `<h2>👑 Twin Crowns</h2>
+  <p>Two rival cities over 3 ages. Win instantly by ⚔️ military or 🧪 science, or have the most ⭐ after Age III.</p>
+  <h3>Start</h3><ul><li>Draft 4 🏛️ monuments each (pick order A · B B · A, then B · A A · B). You start with 6🪙.</li></ul>
+  <h3>Your turn</h3><ul>
+  <li>Take one <b>glowing</b> card (not covered by others) and either:</li>
+  <li>🔨 <b>Build it:</b> pay its cost (left icons).</li>
+  <li>💰 <b>Discard it:</b> gain 2🪙 + 1 per 🟨 Trade card you own.</li>
+  <li>🏛️ <b>Raise a monument:</b> pay the monument's cost; the card is tucked under it.</li></ul>
+  <h3>Paying</h3><ul>
+  <li>🟫 Raw and ⬜ Crafted cards produce resources every turn. They are never spent.</li>
+  <li>Missing resources are bought from the bank: 2🪙 + 1 per copy your rival produces. 🟨 Trade cards can fix the price at 1🪙.</li>
+  <li>🔗 If you own the card with the matching chain, the card is free.</li></ul>
+  <h3>Winning</h3><ul>
+  <li>⚔️ <b>Military:</b> 🛡️ shields push the marker toward your rival. At 3 and 6 they lose coins. At the end you win.</li>
+  <li>🧪 <b>Science:</b> 6 different symbols wins. A matching pair lets you take a 🟢 discovery token.</li>
+  <li>⭐ <b>Points:</b> cards, monuments, discoveries, military (2/4/8), 1 per 3🪙, and guilds. A tie goes to more 🟦 Civic points.</li>
+  <li>Between ages, the player behind on military picks who starts.</li></ul>`;
 }
